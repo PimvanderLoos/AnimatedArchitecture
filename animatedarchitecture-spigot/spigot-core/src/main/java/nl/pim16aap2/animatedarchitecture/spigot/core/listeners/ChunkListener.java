@@ -4,7 +4,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import lombok.CustomLog;
 import lombok.experimental.ExtensionMethod;
-import nl.pim16aap2.animatedarchitecture.core.animation.Animator;
 import nl.pim16aap2.animatedarchitecture.core.animation.StructureActivityManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
@@ -26,6 +25,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -105,15 +105,16 @@ public class ChunkListener extends AbstractListener
     }
 
     /**
-     * Listens to chunks being loaded and checks if there are any animated blocks in it that need to be recovered.
+     * Recovers animated blocks once their entities are available. Querying entities during chunk load can reenter
+     * the chunk loader while it is still dispatching the event.
      *
      * @param event
-     *     The chunk load event to process.
+     *     The entities load event to process.
      */
     @EventHandler(priority = EventPriority.LOWEST)
-    public void onChunkLoadAnimatedBlockRecovery(ChunkLoadEvent event)
+    public void onEntitiesLoadAnimatedBlockRecovery(EntitiesLoadEvent event)
     {
-        for (final Entity entity : event.getChunk().getEntities())
+        for (final Entity entity : event.getEntities())
             animatedBlockHelper.recoverAnimatedBlock(entity);
     }
 
@@ -128,25 +129,9 @@ public class ChunkListener extends AbstractListener
     {
         final Vector2Di chunkCoords = new Vector2Di(event.getChunk().getX(), event.getChunk().getZ());
         powerBlockManager.invalidateChunk(event.getWorld().getName(), chunkCoords);
-        try
-        {
-            if (event.getChunk().isForceLoaded())
-                return;
-
-            final IWorld world = SpigotAdapter.wrapWorld(event.getWorld());
-
-            // Abort all currently active BlockMovers that (might) interact with the chunk that is being unloaded.
-            structureActivityManager
-                .getBlockMovers()
-                .filter(mover -> mover.getSnapshot().getWorld().equals(world))
-                .filter(mover -> chunkInsideAnimationRange(chunkCoords, mover.getSnapshot().getAnimationRange()))
-                .toList() // Create new list to avoid ConcurrentModificationException.
-                .forEach(Animator::blockingAbort);
-        }
-        catch (Exception e)
-        {
-            log.atError().withCause(e).log("Failed to abort BlockMovers in chunk %s", chunkCoords);
-        }
+        final IWorld world = SpigotAdapter.wrapWorld(event.getWorld());
+        structureActivityManager.abortAnimators(mover -> mover.getSnapshot().getWorld().equals(world) &&
+            chunkInsideAnimationRange(chunkCoords, mover.getSnapshot().getAnimationRange()));
     }
 
     /**

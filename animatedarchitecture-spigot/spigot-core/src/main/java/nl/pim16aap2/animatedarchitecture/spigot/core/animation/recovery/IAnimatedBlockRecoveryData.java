@@ -60,7 +60,7 @@ public sealed interface IAnimatedBlockRecoveryData
         {
             // We need to make a deep copy of BlockData because it is mutable and
             // may be altered after this object is created.
-            Bukkit.createBlockData(data.getAsString());
+            data = Bukkit.createBlockData(data.getAsString());
         }
 
         @Override

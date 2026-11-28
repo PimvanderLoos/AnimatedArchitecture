@@ -41,6 +41,8 @@ public class SimpleBlockData implements IAnimatedBlockData
     private final IExecutor executor;
     @Getter
     private final BlockData blockData;
+    /** The source block state before applying any destination rotation. */
+    private final BlockData originalBlockData;
     private final AnimatedBlockDisplay animatedBlock;
     private final @Nullable Consumer<IAnimatedBlockData> blockDataRotator;
     private final Vector3Di originalPosition;
@@ -60,6 +62,7 @@ public class SimpleBlockData implements IAnimatedBlockData
         this.originalPosition = position;
         this.bukkitWorld = bukkitWorld;
         this.blockData = bukkitWorld.getBlockAt(position.x(), position.y(), position.z()).getBlockData();
+        this.originalBlockData = blockData.clone();
     }
 
     @Override
@@ -217,6 +220,17 @@ public class SimpleBlockData implements IAnimatedBlockData
     @Override
     public synchronized void putBlock(IVector3D loc)
     {
+        placeBlock(loc, true);
+    }
+
+    @Override
+    public synchronized void restoreOriginalBlock(IVector3D loc)
+    {
+        placeBlock(loc, false);
+    }
+
+    private void placeBlock(IVector3D loc, boolean rotate)
+    {
         if (!executor.isMainThread())
         {
             log.atError().withStackTrace(StackSize.FULL).log("Caught async block placement! THIS IS A BUG!");
@@ -224,7 +238,7 @@ public class SimpleBlockData implements IAnimatedBlockData
         }
 
         animatedBlock.forEachHook("preBlockPlace", IAnimatedBlockHook::preBlockPlace);
-        putBlock(loc.floor().toInteger(), getNewBlockData());
+        putBlock(loc.floor().toInteger(), rotate ? getNewBlockData() : originalBlockData);
         animatedBlock.forEachHook("postBlockPlace", IAnimatedBlockHook::postBlockPlace);
     }
 

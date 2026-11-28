@@ -1,0 +1,205 @@
+package nl.pim16aap2.animatedarchitecture.core.animation;
+
+import nl.pim16aap2.animatedarchitecture.core.api.HighlightedBlockSpawner;
+import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
+import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
+import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
+import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
+import nl.pim16aap2.animatedarchitecture.core.audio.IAudioPlayer;
+import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
+import nl.pim16aap2.animatedarchitecture.core.events.StructureActionCause;
+import nl.pim16aap2.animatedarchitecture.core.events.StructureActionType;
+import nl.pim16aap2.animatedarchitecture.core.managers.AnimationHookManager;
+import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
+import nl.pim16aap2.animatedarchitecture.core.structures.StructureSnapshot;
+import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
+import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Answers;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
+import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadMode.VERIFY_LOADED;
+import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadResult.FAIL;
+import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadResult.PASS;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AnimatorTest
+{
+    private static final Cuboid SOURCE = new Cuboid(new Vector3Di(0, 64, 0), new Vector3Di(3, 67, 0));
+    private static final Cuboid DESTINATION = new Cuboid(new Vector3Di(0, 64, 0), new Vector3Di(0, 67, 3));
+
+    @Mock private Structure structure;
+    @Mock private StructureSnapshot snapshot;
+    @Mock private IWorld world;
+    @Mock private IChunkLoader chunkLoader;
+    @Mock private IAnimationComponent component;
+    @Mock private IAnimatedBlockContainer blocks;
+    @Mock private StructureActivityManager activityManager;
+    @Mock private AnimationHookManager hookManager;
+    @Mock(answer = Answers.CALLS_REAL_METHODS) private IExecutor executor;
+
+    private final Deque<Runnable> nextTick = new ArrayDeque<>();
+    private boolean mainThread = true;
+    private Animator animator;
+
+    @BeforeEach
+    void beforeEach()
+    {
+        when(executor.isMainThread()).thenAnswer(invocation -> mainThread);
+        when(snapshot.getCuboid()).thenReturn(SOURCE);
+        final AnimationRequestData data = new AnimationRequestData(
+            activityManager, mock(IAudioPlayer.class), executor,
+            chunkLoader, hookManager, 50, mock(HighlightedBlockSpawner.class),
+            mock(IConfig.class), snapshot, StructureActionCause.SERVER,
+            1.0, false, true, DESTINATION, mock(IPlayer.class), AnimationType.MOVE_BLOCKS, StructureActionType.TOGGLE);
+        animator = new Animator(structure, data, component, blocks);
+    }
+
+    @Test
+    void startAnimation_shouldIgnoreAbortedAnimator()
+    {
+        // setup
+        animator.blockingAbort();
+
+        // execute
+        animator.startAnimation();
+
+        // verify
+        verify(blocks, never()).createAnimatedBlocks(any(), any());
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void startAnimation_shouldRejectUnloadedDestination()
+    {
+        // setup
+        when(snapshot.getWorld()).thenReturn(world);
+        when(chunkLoader.checkChunks(world, SOURCE, VERIFY_LOADED)).thenReturn(PASS);
+        when(chunkLoader.checkChunks(world, DESTINATION, VERIFY_LOADED)).thenReturn(FAIL);
+
+        // execute
+        animator.startAnimation();
+
+        // verify
+        verify(blocks, never()).createAnimatedBlocks(any(), any());
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void startAnimation_shouldKeepMetadataForEmptyWriteAnimation() throws Exception
+    {
+        // setup
+        allowStart();
+        when(blocks.getAnimatedBlocks()).thenReturn(List.of());
+
+        // execute
+        animator.startAnimation();
+
+        // verify
+        verify(blocks, never()).removeOriginalBlocks();
+        verify(blocks, never()).handleAnimationCompletion();
+        verify(structure, never()).withWriteLock(any(Runnable.class));
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void blockingAbort_shouldWinAgainstQueuedCompletion()
+    {
+        // setup
+        startWithOneBlock();
+        queueMainThreadTasks();
+        mainThread = false;
+        animator.stopAnimation();
+        mainThread = true;
+
+        // execute
+        animator.blockingAbort();
+        nextTick.removeFirst().run();
+
+        // verify
+        verify(blocks).restoreBlocksOnFailure();
+        verify(blocks, never()).handleAnimationCompletion();
+        verify(structure, never()).withWriteLock(any(Runnable.class));
+        verify(executor, never()).runAsyncLater(any(Runnable.class), anyLong());
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void stopAnimation_shouldCompleteAndScheduleRedstoneCheckOnce()
+    {
+        // setup
+        startWithOneBlock();
+        queueMainThreadTasks();
+
+        // execute
+        mainThread = false;
+        animator.stopAnimation();
+        mainThread = true;
+        nextTick.removeFirst().run();
+
+        // verify
+        verify(blocks).handleAnimationCompletion();
+        verify(blocks, never()).restoreBlocksOnFailure();
+        verify(structure).withWriteLock(any(Runnable.class));
+        verify(executor).runAsyncLater(any(Runnable.class), anyLong());
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void blockingAbort_shouldDeregisterWhenRollbackThrows()
+    {
+        // setup
+        doThrow(new IllegalStateException("rollback failed")).when(blocks).restoreBlocksOnFailure();
+
+        // execute
+        assertThatThrownBy(animator::blockingAbort).hasMessage("rollback failed");
+
+        // verify
+        verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    private void allowStart()
+    {
+        when(snapshot.getWorld()).thenReturn(world);
+        when(chunkLoader.checkChunks(world, SOURCE, VERIFY_LOADED)).thenReturn(PASS);
+        when(chunkLoader.checkChunks(world, DESTINATION, VERIFY_LOADED)).thenReturn(PASS);
+        when(blocks.createAnimatedBlocks(snapshot, component)).thenReturn(true);
+    }
+
+    private void startWithOneBlock()
+    {
+        allowStart();
+        when(blocks.getAnimatedBlocks()).thenReturn(List.of(mock(IAnimatedBlock.class)));
+        animator.startAnimation();
+    }
+
+    private void queueMainThreadTasks()
+    {
+        doAnswer(invocation ->
+        {
+            final Supplier<?> supplier = invocation.getArgument(0);
+            final CompletableFuture<Object> result = new CompletableFuture<>();
+            nextTick.add(() -> result.complete(supplier.get()));
+            return result;
+        }).when(executor).scheduleOnMainThread(any(Supplier.class));
+    }
+}

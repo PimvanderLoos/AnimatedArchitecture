@@ -56,7 +56,26 @@ public final class ExecutorSpigot implements IExecutor, IRestartable, IDebuggabl
     public <T> CompletableFuture<T> scheduleOnMainThread(Supplier<T> supplier)
     {
         final CompletableFuture<T> result = new CompletableFuture<>();
-        Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, () -> result.complete(supplier.get()));
+        try
+        {
+            final int taskId = Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, () ->
+            {
+                try
+                {
+                    result.complete(supplier.get());
+                }
+                catch (Throwable throwable)
+                {
+                    result.completeExceptionally(throwable);
+                }
+            });
+            if (taskId == -1)
+                result.completeExceptionally(new IllegalStateException("Main-thread task could not be scheduled"));
+        }
+        catch (RuntimeException e)
+        {
+            result.completeExceptionally(e);
+        }
         return result;
     }
 
