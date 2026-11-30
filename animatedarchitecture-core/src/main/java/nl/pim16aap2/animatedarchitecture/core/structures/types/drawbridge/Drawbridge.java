@@ -89,7 +89,9 @@ public class Drawbridge implements IStructureComponent
     public Rectangle calculateAnimationRange(IStructureConst structure)
     {
         return calculateRotationRange(
-            isNorthSouthAnimated(structure), structure.getCuboid(), structure.getRequiredPropertyValue(Property.ROTATION_POINT));
+            isNorthSouthAnimated(structure),
+            structure.getCuboid(),
+            structure.getRequiredPropertyValue(Property.ROTATION_POINT));
     }
 
     /**

@@ -49,7 +49,9 @@ public class Windmill implements IStructureComponent
     public Rectangle calculateAnimationRange(IStructureConst structure)
     {
         return Drawbridge.calculateRotationRange(
-            isNorthSouthAnimated(structure), structure.getCuboid(), structure.getRequiredPropertyValue(Property.ROTATION_POINT));
+            isNorthSouthAnimated(structure),
+            structure.getCuboid(),
+            structure.getRequiredPropertyValue(Property.ROTATION_POINT));
     }
 
     @Override

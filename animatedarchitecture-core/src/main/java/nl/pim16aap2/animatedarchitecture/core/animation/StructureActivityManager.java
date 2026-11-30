@@ -330,7 +330,8 @@ public final class StructureActivityManager extends Restartable
             }
             catch (RuntimeException e)
             {
-                log.atError().withCause(e).log("Failed to abort animation for structure %d", animator.getStructureUID());
+                log.atError().withCause(e).log(
+                    "Failed to abort animation for structure %d", animator.getStructureUID());
             }
         }
     }
