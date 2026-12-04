@@ -12,7 +12,7 @@ jobs:
       state: ${{ steps.check.outputs.label_check }}
     steps:
       - id: check
-        uses: agilepathway/label-checker@7b5f62e695ea414b8eeb6f2e13d6c3b69c773216 # v2.0.94
+        uses: agilepathway/label-checker@74b3faae7e17324d0f27064e74235a6603986dd0 # v2.1.14
         with:
           prefix_mode: true
           any_of: backport-to-
