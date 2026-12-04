@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -207,17 +208,9 @@ public final class StructureActivityManager extends Restartable
     // TODO: Rename this method. It looks like it uses/requires a write lock or something.
     public void stopAnimatorsWithWriteAccess(long uid)
     {
-        animators.compute(
-            uid,
-            (key, entry) ->
-            {
-                if (entry == null)
-                    return null;
-                if (!entry.requiresWriteAccess())
-                    return entry;
-                entry.stop();
-                return entry;
-            });
+        final var entry = animators.get(uid);
+        if (entry != null && entry.requiresWriteAccess())
+            entry.stop();
     }
 
     /**
@@ -228,15 +221,9 @@ public final class StructureActivityManager extends Restartable
      */
     public void stopAnimators(long uid)
     {
-        animators.compute(
-            uid,
-            (key, entry) ->
-            {
-                if (entry == null)
-                    return null;
-                entry.stop();
-                return entry;
-            });
+        final var entry = animators.get(uid);
+        if (entry != null)
+            entry.stop();
     }
 
     /**
@@ -323,6 +310,30 @@ public final class StructureActivityManager extends Restartable
             .stream()
             .map(RegisteredAnimatorEntry::getAnimators)
             .flatMap(Collection::stream);
+    }
+
+    /**
+     * Rolls back matching animations before an unload event returns. A failure in one animator leaves the remaining
+     * animators eligible for cleanup.
+     *
+     * @param filter
+     *     Selects animators affected by the unload.
+     */
+    public void abortAnimators(Predicate<Animator> filter)
+    {
+        executor.assertMainThread("Unload aborts must run on the main thread!");
+        for (final Animator animator : getBlockMovers().filter(filter).toList())
+        {
+            try
+            {
+                animator.blockingAbort();
+            }
+            catch (RuntimeException e)
+            {
+                log.atError().withCause(e).log(
+                    "Failed to abort animation for structure %d", animator.getStructureUID());
+            }
+        }
     }
 
     /**
@@ -538,18 +549,21 @@ public final class StructureActivityManager extends Restartable
             }
 
             @Override
-            public synchronized void abort()
+            public void abort()
             {
-                isAborted = true;
-                animators.forEach(Animator::abort);
-                animators.clear();
+                final List<Animator> snapshot;
+                synchronized (this)
+                {
+                    isAborted = true;
+                    snapshot = List.copyOf(animators);
+                }
+                snapshot.forEach(Animator::abort);
             }
 
             @Override
-            synchronized public void stop()
+            public void stop()
             {
-                animators.forEach(Animator::stopAnimation);
-                animators.clear();
+                getAnimators().forEach(Animator::stopAnimation);
             }
 
             @Override
@@ -577,7 +591,7 @@ public final class StructureActivityManager extends Restartable
             @Override
             public synchronized Collection<Animator> getAnimators()
             {
-                return Collections.unmodifiableSet(animators);
+                return List.copyOf(animators);
             }
 
             @Override
@@ -633,19 +647,25 @@ public final class StructureActivityManager extends Restartable
             }
 
             @Override
-            public synchronized void abort()
+            public void abort()
             {
-                isAborted = true;
-                if (animator != null)
-                    animator.abort();
+                final Animator current = markStopping();
+                if (current != null)
+                    current.abort();
             }
 
             @Override
-            synchronized public void stop()
+            public void stop()
+            {
+                final Animator current = markStopping();
+                if (current != null)
+                    current.stopAnimation();
+            }
+
+            private synchronized @Nullable Animator markStopping()
             {
                 isAborted = true;
-                if (animator != null)
-                    animator.stopAnimation();
+                return animator;
             }
 
             @Override
