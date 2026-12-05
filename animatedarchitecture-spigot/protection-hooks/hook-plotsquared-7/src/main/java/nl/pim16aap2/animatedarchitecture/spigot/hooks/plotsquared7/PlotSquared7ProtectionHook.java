@@ -14,6 +14,7 @@ import lombok.CustomLog;
 import lombok.Getter;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
+import nl.pim16aap2.animatedarchitecture.spigot.util.hooks.IFakePlayer;
 import nl.pim16aap2.animatedarchitecture.spigot.util.hooks.IProtectionHookSpigot;
 import nl.pim16aap2.animatedarchitecture.spigot.util.hooks.ProtectionHookContext;
 import org.bukkit.Location;
@@ -21,7 +22,11 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 
 /**
  * Protection hook for PlotSquared 7.
@@ -38,23 +43,56 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
         this.context = context;
     }
 
+    // Load offline permissions before running protection checks on the main thread.
+    private CompletableFuture<Predicate<Permission>> loadPermissions(Player player, World world)
+    {
+        if (!(player instanceof IFakePlayer) && player.isOnline())
+            return CompletableFuture.completedFuture(permission -> hasPermission(player, permission.toString()));
+
+        final List<Permission> permissions = List.of(
+            Permission.PERMISSION_ADMIN_DESTROY_ROAD,
+            Permission.PERMISSION_ADMIN_DESTROY_GROUNDLEVEL,
+            Permission.PERMISSION_ADMIN_BUILD_HEIGHT_LIMIT,
+            Permission.PERMISSION_ADMIN_DESTROY_UNOWNED,
+            Permission.PERMISSION_ADMIN_DESTROY_OTHER,
+            Permission.PERMISSION_ADMIN_BUILD_OTHER
+        );
+        CompletableFuture<Set<Permission>> result = CompletableFuture.completedFuture(new HashSet<>());
+        for (final Permission permission : permissions)
+            result = result.thenCompose(granted ->
+                hasPermissionOffline(world, player, permission.toString()).thenApply(allowed ->
+                {
+                    if (allowed)
+                        granted.add(permission);
+                    return granted;
+                }));
+
+        return result.thenApply(granted -> granted::contains);
+    }
+
     @Override
     public CompletableFuture<Boolean> canBreakBlock(Player player, Location loc)
+    {
+        return loadPermissions(player, loc.getWorld()).thenCompose(permissions ->
+            context.getExecutor().runOnMainThread(() -> canBreakBlock(player, loc, permissions)));
+    }
+
+    private boolean canBreakBlock(Player player, Location loc, Predicate<Permission> permissions)
     {
         final com.plotsquared.core.location.Location psLocation = BukkitUtil.adapt(loc);
         final PlotArea area = psLocation.getPlotArea();
 
         if (area == null)
-            return CompletableFuture.completedFuture(true);
+            return true;
 
-        final boolean result = canBreakBlock(player, area, area.getPlot(psLocation), loc);
+        final boolean result = canBreakBlock(player, area, area.getPlot(psLocation), loc, permissions);
         if (!result)
             log.atDebug().log(
                 "Player %s is not allowed to break block at %s",
                 lazyFormatPlayerName(player),
                 loc
             );
-        return CompletableFuture.completedFuture(result);
+        return result;
     }
 
     /**
@@ -80,16 +118,18 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
      *     The plot area to check.
      * @param height
      *     The height to check.
+     * @param permissions
+     *     The permission lookup for this check.
      * @return True if the player is allowed to break blocks at the given height in the given plot area.
      */
-    private boolean isHeightAllowed(Player player, PlotArea area, int height)
+    private boolean isHeightAllowed(Player player, PlotArea area, int height, Predicate<Permission> permissions)
     {
         final boolean result;
         if (height == 0)
-            result = hasPermission(player, Permission.PERMISSION_ADMIN_DESTROY_GROUNDLEVEL.toString());
+            result = permissions.test(Permission.PERMISSION_ADMIN_DESTROY_GROUNDLEVEL);
         else
             result = heightInsideAllowedRange(height, area) ||
-                hasPermission(player, Permission.PERMISSION_ADMIN_BUILD_HEIGHT_LIMIT.toString());
+                permissions.test(Permission.PERMISSION_ADMIN_BUILD_HEIGHT_LIMIT);
 
         if (!result)
             log.atTrace().log(
@@ -102,9 +142,9 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
         return result;
     }
 
-    private boolean canBreakRoads(Player player)
+    private boolean canBreakRoads(Player player, Predicate<Permission> permissions)
     {
-        final boolean result = hasPermission(player, Permission.PERMISSION_ADMIN_DESTROY_ROAD.toString());
+        final boolean result = permissions.test(Permission.PERMISSION_ADMIN_DESTROY_ROAD);
         if (!result)
             log.atTrace().log(
                 "Player %s is not allowed to break roads",
@@ -116,17 +156,18 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
     // Check if a given player is allowed to build in a given plot.
     // Adapted from:
     // https://github.com/IntellectualSites/PlotSquared/blob/39d2f1a72c6f69c00319600ebc2c81feef7ecdf8/Bukkit/src/main/java/com/plotsquared/bukkit/listener/BlockEventListener.java#L334
-    private boolean canBreakBlock(Player player, PlotArea area, @Nullable Plot plot, Location loc)
+    private boolean canBreakBlock(
+        Player player, PlotArea area, @Nullable Plot plot, Location loc, Predicate<Permission> permissions)
     {
         if (plot == null)
-            return canBreakRoads(player);
+            return canBreakRoads(player, permissions);
 
-        if (!isHeightAllowed(player, area, loc.getBlockY()))
+        if (!isHeightAllowed(player, area, loc.getBlockY(), permissions))
             return false;
 
         if (!plot.hasOwner())
         {
-            final boolean result = hasPermission(player, Permission.PERMISSION_ADMIN_DESTROY_UNOWNED.toString());
+            final boolean result = permissions.test(Permission.PERMISSION_ADMIN_DESTROY_UNOWNED);
             if (!result)
                 log.atTrace().log(
                     "Player %s is not allowed to break block in unowned plot '%s' at location '%s'",
@@ -145,7 +186,7 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
                 if (blockTypeWrapper.accepts(blockType))
                     return true;
 
-            final boolean result = hasPermission(player, Permission.PERMISSION_ADMIN_DESTROY_OTHER.toString());
+            final boolean result = permissions.test(Permission.PERMISSION_ADMIN_DESTROY_OTHER);
             if (!result)
                 log.atTrace().log(
                     "Player %s is not allowed to break block in plot '%s' at location '%s': " +
@@ -159,7 +200,7 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
         }
         else if (Settings.Done.RESTRICT_BUILDING && DoneFlag.isDone(plot))
         {
-            final boolean result = hasPermission(player, Permission.PERMISSION_ADMIN_BUILD_OTHER.toString());
+            final boolean result = permissions.test(Permission.PERMISSION_ADMIN_BUILD_OTHER);
             if (!result)
                 log.atTrace().log(
                     "Player %s is not allowed to break block in plot '%s' at location '%s': plot is marked as done!",
@@ -178,9 +219,16 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
     @Override
     public CompletableFuture<Boolean> canBreakBlocksInCuboid(Player player, World world, Cuboid cuboid)
     {
+        return loadPermissions(player, world).thenCompose(permissions ->
+            context.getExecutor().runOnMainThread(() -> canBreakBlocksInCuboid(player, world, cuboid, permissions)));
+    }
+
+    private boolean canBreakBlocksInCuboid(
+        Player player, World world, Cuboid cuboid, Predicate<Permission> permissions)
+    {
         com.plotsquared.core.location.Location psLocation;
 
-        final boolean canBreakRoads = canBreakRoads(player);
+        final boolean canBreakRoads = canBreakRoads(player, permissions);
         final Vector3Di min = cuboid.getMin();
         final Vector3Di max = cuboid.getMax();
         for (int xPos = min.x(); xPos <= max.x(); ++xPos)
@@ -193,8 +241,9 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
                 if (area == null)
                     continue;
 
-                if (!isHeightAllowed(player, area, min.y()) || !isHeightAllowed(player, area, max.y()))
-                    return CompletableFuture.completedFuture(false);
+                if (!isHeightAllowed(player, area, min.y(), permissions) ||
+                    !isHeightAllowed(player, area, max.y(), permissions))
+                    return false;
 
                 loc.setY(area.getMaxBuildHeight() - 1);
 
@@ -206,14 +255,14 @@ public class PlotSquared7ProtectionHook implements IProtectionHookSpigot
                         lazyFormatPlayerName(player),
                         loc
                     );
-                    return CompletableFuture.completedFuture(false);
+                    return false;
                 }
-                else if (!canBreakBlock(player, area, newPlot, loc))
+                else if (!canBreakBlock(player, area, newPlot, loc, permissions))
                 {
-                    return CompletableFuture.completedFuture(false);
+                    return false;
                 }
             }
         }
-        return CompletableFuture.completedFuture(true);
+        return true;
     }
 }
