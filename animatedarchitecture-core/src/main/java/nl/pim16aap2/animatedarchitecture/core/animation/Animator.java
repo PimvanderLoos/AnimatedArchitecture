@@ -1,12 +1,13 @@
 package nl.pim16aap2.animatedarchitecture.core.animation;
 
-import com.google.common.flogger.StackSize;
 import lombok.CustomLog;
 import lombok.Getter;
 import lombok.ToString;
 import lombok.experimental.ExtensionMethod;
+import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimationHook;
 import nl.pim16aap2.animatedarchitecture.core.events.StructureActionCause;
@@ -110,6 +111,9 @@ public final class Animator implements IAnimator
     private final IExecutor executor;
 
     @ToString.Exclude
+    private final IChunkLoader chunkLoader;
+
+    @ToString.Exclude
     private final AnimationHookManager animationHookManager;
 
     @ToString.Exclude
@@ -211,6 +215,7 @@ public final class Animator implements IAnimator
         IAnimatedBlockContainer animatedBlockContainer)
     {
         executor = data.getExecutor();
+        chunkLoader = data.getChunkLoader();
         structureActivityManager = data.getStructureActivityManager();
         animationHookManager = data.getAnimationHookManager();
         serverTickTime = data.getServerTickTime();
@@ -254,11 +259,7 @@ public final class Animator implements IAnimator
     private void abort(boolean blocking)
     {
         aborted = true;
-        final TimerTask moverTask0 = moverTask;
-        if (moverTask0 != null)
-            executor.cancel(moverTask0, Objects.requireNonNull(moverTaskID));
-        finishAnimation(blocking);
-        forEachHook("onAnimationAborted", IAnimationHook::onAnimationAborted);
+        finishAnimation(blocking, false);
     }
 
     /**
@@ -326,8 +327,19 @@ public final class Animator implements IAnimator
     {
         executor.assertMainThread("Animations must be started on the main thread!");
 
+        if (isFinished.get() || aborted)
+            return;
+
         if (hasStarted.getAndSet(true))
             throw new IllegalStateException("Trying to start an animation again!");
+
+        // Chunks may have unloaded since the toggle preflight, before this animator was registered.
+        if (!chunksAreLoaded())
+        {
+            log.atWarn().log("Chunks unloaded before animation could start for structure %d", getStructureUID());
+            handleInitFailure();
+            return;
+        }
 
         final Animation<IAnimatedBlock> animation = new Animation<>(
             animationDuration,
@@ -348,7 +360,15 @@ public final class Animator implements IAnimator
             return;
         }
 
-        final boolean animationSkipped = skipAnimation || getAnimatedBlocks().isEmpty();
+        final boolean empty = getAnimatedBlocks().isEmpty();
+        if (empty && animationType.requiresWriteAccess())
+        {
+            log.atWarn().log("Cannot animate structure %d without any blocks", getStructureUID());
+            handleInitFailure();
+            return;
+        }
+
+        final boolean animationSkipped = skipAnimation || empty;
         animation.setState(animationSkipped ? AnimationState.SKIPPED : AnimationState.ACTIVE);
         this.hooks = animationHookManager.instantiateHooks(animation);
 
@@ -356,6 +376,15 @@ public final class Animator implements IAnimator
             skipAnimation(animatedBlockContainer);
         else
             animateEntities(animation);
+    }
+
+    private boolean chunksAreLoaded()
+    {
+        final IWorld world = snapshot.getWorld();
+        final IChunkLoader.ChunkLoadMode mode = IChunkLoader.ChunkLoadMode.VERIFY_LOADED;
+        return chunkLoader.checkChunks(world, oldCuboid, mode) == IChunkLoader.ChunkLoadResult.PASS &&
+            (oldCuboid.equals(newCuboid) ||
+                chunkLoader.checkChunks(world, newCuboid, mode) == IChunkLoader.ChunkLoadResult.PASS);
     }
 
     /**
@@ -366,15 +395,7 @@ public final class Animator implements IAnimator
      */
     private void handleInitFailure()
     {
-        if (!executor.isMainThread())
-        {
-            log.atError().withStackTrace(StackSize.FULL).log("Trying to handle init failure asynchronously!");
-            executor.runOnMainThread(this::handleInitFailure);
-            return;
-        }
-
-        animatedBlockContainer.restoreBlocksOnFailure();
-        structureActivityManager.processFinishedAnimation(this);
+        abort(false);
     }
 
     private void executeAnimationStep(int counter, Animation<IAnimatedBlock> animation)
@@ -433,23 +454,8 @@ public final class Animator implements IAnimator
 
         forEachHook("onAnimationEnding", IAnimationHook::onAnimationEnding);
 
-        finishAnimation(false);
-
-        final TimerTask moverTask0 = moverTask;
-        if (moverTask0 == null)
-        {
-            log.atWarn().log("MoverTask unexpectedly null for BlockMover:\n%s", this);
-            return;
-        }
-        executor.cancel(moverTask0, Objects.requireNonNull(moverTaskID));
-
-        if (animation != null)
-        {
-            animation.setState(AnimationState.COMPLETED);
-            animation.setRegion(oldCuboid);
-        }
-
-        executor.runAsyncLater(structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
+        cancelMoverTask();
+        finishAnimation(false, true);
     }
 
     /**
@@ -499,7 +505,7 @@ public final class Animator implements IAnimator
         try
         {
             animatedBlockContainer.removeOriginalBlocks();
-            finishAnimation(false);
+            finishAnimation(false, false);
         }
         catch (Exception e)
         {
@@ -559,61 +565,92 @@ public final class Animator implements IAnimator
                 }
             }
         };
-        moverTask = moverTask0;
         moverTaskID = executor.runAsyncRepeated(moverTask0, START_DELAY, this.serverTickTime);
+        moverTask = moverTask0;
     }
 
     /**
-     * Finishes the animation by placing the blocks in their final position, updating the structure's coordinates, and
-     * by informing the activity manager that the animation has finished.
+     * Completes the animation or restores its source blocks after an abort, then releases its registration.
      *
      * @param blocking
      *     Whether the method should block until the animation has finished.
      *     <p>
      *     Note that this excludes database operations, which are always asynchronous.
+     * @param gracefulStop
+     *     Whether to finish a running animation gracefully. The move completes at its destination even when stopped
+     *     early. On successful completion, this marks the animation data {@link AnimationState#COMPLETED} when present
+     *     and schedules redstone verification if a mover task was created.
      */
-    private void finishAnimation(boolean blocking)
+    private void finishAnimation(boolean blocking, boolean gracefulStop)
     {
-        // Only allow this method to be run once! If it can be run multiple times, it'll cause structure corruption
-        // because while the blocks have already been placed, the coordinates can still be toggled!
+        try
+        {
+            final CompletableFuture<Void> completion =
+                executor.runOnMainThreadWithResponse(() -> finishOnMainThread(gracefulStop));
+            if (blocking)
+                completion.orTimeout(2, TimeUnit.SECONDS).join();
+            else
+                completion.handleExceptional(ex ->
+                    log.atError().withCause(ex).log("Failed to finish animation for structure %d", getStructureUID()));
+        }
+        catch (RuntimeException e)
+        {
+            if (blocking)
+                throw e;
+            log.atError().withCause(e).log("Failed to finish animation for structure %d", getStructureUID());
+        }
+    }
+
+    private void finishOnMainThread(boolean gracefulStop)
+    {
+        executor.assertMainThread("Animations must finish on the main thread!");
+        // Unload handlers run on this thread too, so a queued completion cannot claim the animation early.
         if (isFinished.getAndSet(true))
             return;
 
-        final boolean isAborted = isAborted();
-        final Runnable handler =
-            isAborted ?
-                animatedBlockContainer::restoreBlocksOnFailure :
-                animatedBlockContainer::handleAnimationCompletion;
-
-        // Only the handleAnimationCompletion method needs to be called on the main thread, as it interacts with the
-        // world to place the blocks in their final position.
-        // However, updating the coordinates of the structure is best left to another thread, as it may block the
-        // calling thread while it waits to acquire the write lock.
-        final CompletableFuture<Void> restoreBlocks = executor.runOnMainThreadWithResponse(handler);
-
-        final Runnable updateStructure = () ->
+        final boolean rollback = aborted;
+        try
         {
-            if (!isAborted && animationType.requiresWriteAccess())
-                // Tell the structure object it has been opened and what its new coordinates are.
-                structure.withWriteLock(this::updateCoords);
-
+            if (rollback)
+            {
+                cancelMoverTask();
+                animatedBlockContainer.restoreBlocksOnFailure();
+            }
+            else
+            {
+                animatedBlockContainer.handleAnimationCompletion();
+                if (animationType.requiresWriteAccess())
+                    structure.withWriteLock(this::updateCoords);
+                if (gracefulStop && moverTask != null)
+                    executor.runAsyncLater((Runnable) structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
+                final Animation<IAnimatedBlock> animation = animationData;
+                if (gracefulStop && animation != null)
+                {
+                    animation.setState(AnimationState.COMPLETED);
+                    animation.setRegion(oldCuboid);
+                }
+            }
             forEachHook("onAnimationCompleted", IAnimationHook::onAnimationCompleted);
-
-            structureActivityManager.processFinishedAnimation(this);
-        };
-
-        if (blocking)
-        {
-            restoreBlocks.orTimeout(2, TimeUnit.SECONDS).join();
-            updateStructure.run();
         }
-        else
+        finally
         {
-            restoreBlocks
-                .thenRun(updateStructure)
-                .handleExceptional(ex ->
-                    log.atError().withCause(ex).log("Failed to finish animation! IsAborted: %b", isAborted));
+            try
+            {
+                structureActivityManager.processFinishedAnimation(this);
+            }
+            finally
+            {
+                if (rollback)
+                    forEachHook("onAnimationAborted", IAnimationHook::onAnimationAborted);
+            }
         }
+    }
+
+    private void cancelMoverTask()
+    {
+        final TimerTask task = moverTask;
+        if (task != null)
+            executor.cancel(task, Objects.requireNonNull(moverTaskID));
     }
 
     /**

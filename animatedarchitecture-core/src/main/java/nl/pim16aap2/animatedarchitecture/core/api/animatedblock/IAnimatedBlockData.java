@@ -50,6 +50,11 @@ public interface IAnimatedBlockData
     void putBlock(IVector3D loc);
 
     /**
+     * Restores the block's original state at its source position.
+     */
+    void restoreOriginalBlock();
+
+    /**
      * Deletes the block at the original location.
      */
     void deleteOriginalBlock();

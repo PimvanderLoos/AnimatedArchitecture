@@ -12,6 +12,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.MathUtil;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.core.util.Rectangle;
+import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector2Di;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
 
 import java.util.Optional;
@@ -87,26 +88,34 @@ public class Drawbridge implements IStructureComponent
     @Override
     public Rectangle calculateAnimationRange(IStructureConst structure)
     {
-        final Vector3Di rotationPoint = structure.getRequiredPropertyValue(Property.ROTATION_POINT);
-        final Cuboid cuboid = structure.getCuboid();
-
-        final double maxRadius = getMaxRadius(isNorthSouthAnimated(structure), cuboid, rotationPoint);
-        return calculateAnimationRange(maxRadius, cuboid);
+        return calculateRotationRange(
+            isNorthSouthAnimated(structure),
+            structure.getCuboid(),
+            structure.getRequiredPropertyValue(Property.ROTATION_POINT));
     }
 
     /**
-     * Calculates the animation range of a drawbridge.
+     * Bounds a rotation around a horizontal axis. Blocks keep their coordinates along the axis, and their positions
+     * across it are bounded by the furthest block's distance from the pivot.
      *
-     * @param maxRadius
-     *     See {@link #getMaxRadius(boolean, Cuboid, Vector3Di)}.
+     * @param northSouthAligned
+     *     True for movement north or south around the X axis, false for rotation around the Z axis.
      * @param cuboid
      *     The cuboid that describes this door.
+     * @param pivot
+     *     The point around which the structure rotates.
      * @return The animation range.
      */
-    public static Rectangle calculateAnimationRange(double maxRadius, Cuboid cuboid)
+    public static Rectangle calculateRotationRange(boolean northSouthAligned, Cuboid cuboid, Vector3Di pivot)
     {
-        final int radius = MathUtil.ceil(maxRadius);
-        return new Cuboid(cuboid.getMin().add(-radius), cuboid.getMin().add(radius)).asFlatRectangle();
+        final int radius = MathUtil.ceil(getMaxRadius(northSouthAligned, cuboid, pivot));
+        if (northSouthAligned)
+            return new Rectangle(
+                new Vector2Di(cuboid.getMin().x(), pivot.z() - radius),
+                new Vector2Di(cuboid.getMax().x(), pivot.z() + radius));
+        return new Rectangle(
+            new Vector2Di(pivot.x() - radius, cuboid.getMin().z()),
+            new Vector2Di(pivot.x() + radius, cuboid.getMax().z()));
     }
 
     /**

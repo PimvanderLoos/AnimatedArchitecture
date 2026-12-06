@@ -6,6 +6,7 @@ import dagger.assisted.AssistedInject;
 import jakarta.inject.Named;
 import lombok.Getter;
 import nl.pim16aap2.animatedarchitecture.core.api.HighlightedBlockSpawner;
+import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.audio.IAudioPlayer;
@@ -25,6 +26,7 @@ public final class AnimationRequestData
     private final StructureActivityManager structureActivityManager;
     private final IAudioPlayer audioPlayer;
     private final IExecutor executor;
+    private final IChunkLoader chunkLoader;
     private final AnimationHookManager animationHookManager;
     private final HighlightedBlockSpawner glowingBlockSpawner;
     private final IConfig config;
@@ -44,6 +46,7 @@ public final class AnimationRequestData
         StructureActivityManager structureActivityManager,
         IAudioPlayer audioPlayer,
         IExecutor executor,
+        IChunkLoader chunkLoader,
         AnimationHookManager animationHookManager,
         @Named("serverTickTime") int serverTickTime,
         HighlightedBlockSpawner glowingBlockSpawner,
@@ -61,6 +64,7 @@ public final class AnimationRequestData
         this.structureActivityManager = structureActivityManager;
         this.audioPlayer = audioPlayer;
         this.executor = executor;
+        this.chunkLoader = chunkLoader;
         this.animationHookManager = animationHookManager;
         this.glowingBlockSpawner = glowingBlockSpawner;
         this.config = config;
