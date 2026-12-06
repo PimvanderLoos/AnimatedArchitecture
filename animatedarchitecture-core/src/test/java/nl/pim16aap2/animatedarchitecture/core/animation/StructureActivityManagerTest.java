@@ -51,13 +51,12 @@ class StructureActivityManagerTest
     }
 
     @Test
-    void unregisterAnimation_shouldLeaveSuccessorWithDifferentStampRegistered()
+    void unregisterAnimation_shouldKeepWriteReservationThatReplacedReadOnlyReservation()
     {
         // setup
         final Structure structure = mock();
         when(structure.getUid()).thenReturn(1L);
-        final long oldStamp = manager.registerAnimation(structure, true).orElseThrow();
-        manager.unregisterAnimation(1L, oldStamp);
+        final long oldStamp = manager.registerAnimation(structure, false).orElseThrow();
         assertThat(manager.registerAnimation(structure, true)).isPresent();
 
         // execute

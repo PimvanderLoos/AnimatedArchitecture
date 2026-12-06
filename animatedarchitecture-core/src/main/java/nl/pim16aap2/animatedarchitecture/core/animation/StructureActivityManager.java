@@ -173,6 +173,9 @@ public final class StructureActivityManager extends Restartable
 
     /**
      * Releases an empty reservation owned by the supplied stamp.
+     * <p>
+     * A write reservation can replace a read-only reservation before its request finishes. In that case the old stamp
+     * identifies a reservation that is already gone, so cleanup leaves the replacement in place.
      *
      * @param uid
      *     The UID of the structure for which the animation was registered.

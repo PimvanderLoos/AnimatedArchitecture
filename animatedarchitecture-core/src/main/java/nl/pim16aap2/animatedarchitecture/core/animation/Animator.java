@@ -576,16 +576,17 @@ public final class Animator implements IAnimator
      *     Whether the method should block until the animation has finished.
      *     <p>
      *     Note that this excludes database operations, which are always asynchronous.
-     * @param fromStopAnimation
-     *     Whether normal completion should mark the animation completed and schedule redstone verification for a
-     *     running mover. Used when a mover reaches its end or receives a graceful stop request.
+     * @param gracefulStop
+     *     Whether to finish a running animation gracefully. The move completes at its destination even when stopped
+     *     early. On successful completion, this marks the animation data {@link AnimationState#COMPLETED} when present
+     *     and schedules redstone verification if a mover task was created.
      */
-    private void finishAnimation(boolean blocking, boolean fromStopAnimation)
+    private void finishAnimation(boolean blocking, boolean gracefulStop)
     {
         try
         {
             final CompletableFuture<Void> completion =
-                executor.runOnMainThreadWithResponse(() -> finishOnMainThread(fromStopAnimation));
+                executor.runOnMainThreadWithResponse(() -> finishOnMainThread(gracefulStop));
             if (blocking)
                 completion.orTimeout(2, TimeUnit.SECONDS).join();
             else
@@ -600,7 +601,7 @@ public final class Animator implements IAnimator
         }
     }
 
-    private void finishOnMainThread(boolean fromStopAnimation)
+    private void finishOnMainThread(boolean gracefulStop)
     {
         executor.assertMainThread("Animations must finish on the main thread!");
         // Unload handlers run on this thread too, so a queued completion cannot claim the animation early.
@@ -620,10 +621,10 @@ public final class Animator implements IAnimator
                 animatedBlockContainer.handleAnimationCompletion();
                 if (animationType.requiresWriteAccess())
                     structure.withWriteLock(this::updateCoords);
-                if (fromStopAnimation && moverTask != null)
+                if (gracefulStop && moverTask != null)
                     executor.runAsyncLater((Runnable) structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
                 final Animation<IAnimatedBlock> animation = animationData;
-                if (fromStopAnimation && animation != null)
+                if (gracefulStop && animation != null)
                 {
                     animation.setState(AnimationState.COMPLETED);
                     animation.setRegion(oldCuboid);
