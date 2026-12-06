@@ -1,16 +1,9 @@
 package nl.pim16aap2.animatedarchitecture.core.animation;
 
-import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
-import nl.pim16aap2.animatedarchitecture.core.api.debugging.DebuggableRegistry;
-import nl.pim16aap2.animatedarchitecture.core.api.factories.IAnimatedArchitectureEventFactory;
-import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
-import nl.pim16aap2.animatedarchitecture.core.events.IAnimatedArchitectureEventCaller;
-import nl.pim16aap2.animatedarchitecture.core.managers.StructureDeletionManager;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,15 +17,20 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class StructureActivityManagerTest
 {
-    @Mock private RestartableHolder restartableHolder;
-    @Mock private IAnimatedArchitectureEventFactory eventFactory;
-    @Mock private IAnimatedArchitectureEventCaller eventCaller;
-    @Mock private IExecutor executor;
-    @Mock private DebuggableRegistry debuggableRegistry;
-    @Mock private StructureDeletionManager deletionManager;
-
-    @InjectMocks
     private StructureActivityManager manager;
+
+    @BeforeEach
+    void setUp()
+    {
+        manager = new StructureActivityManager(
+            mock(),
+            mock(),
+            mock(),
+            mock(),
+            mock(),
+            mock()
+        );
+    }
 
     @Test
     void abortAnimators_shouldAttemptOtherMatchingAnimatorsAfterFailure()
