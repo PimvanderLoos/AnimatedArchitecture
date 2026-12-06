@@ -26,7 +26,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -173,14 +172,12 @@ public final class StructureActivityManager extends Restartable
     }
 
     /**
-     * Unregisters an animation.
+     * Releases an empty reservation owned by the supplied stamp.
      *
      * @param uid
      *     The UID of the structure for which the animation was registered.
      * @param stamp
      *     The stamp of the registry entry.
-     * @throws IllegalArgumentException
-     *     If an entry was found and its stamp does not match the provided stamp.
      */
     public void unregisterAnimation(long uid, long stamp)
     {
@@ -188,17 +185,16 @@ public final class StructureActivityManager extends Restartable
             uid,
             (key, entry) ->
             {
-                if (entry == null)
-                    return null;
-                if (stamp != entry.getStamp())
-                    throw new IllegalArgumentException(
-                        "Stamp mismatch: Expected stamp " + entry.getStamp() + " but got stamp: " + stamp);
+                if (entry == null || stamp != entry.getStamp())
+                    return entry;
                 return entry.size() > 0 ? entry : null;
             });
     }
 
     /**
      * Stops an active animator with write access if one currently exists for the structure with the provided UID.
+     * <p>
+     * The stop targets the entry found at lookup time. Its completion may remove that entry from the registry.
      * <p>
      * See {@link Animator#stopAnimation()}.
      *
@@ -208,20 +204,22 @@ public final class StructureActivityManager extends Restartable
     // TODO: Rename this method. It looks like it uses/requires a write lock or something.
     public void stopAnimatorsWithWriteAccess(long uid)
     {
-        final var entry = animators.get(uid);
+        final RegisteredAnimatorEntry entry = animators.get(uid);
         if (entry != null && entry.requiresWriteAccess())
             entry.stop();
     }
 
     /**
      * Stops all active animators regardless of read/write access.
+     * <p>
+     * The stop targets the entry found at lookup time. Its completion may remove that entry from the registry.
      *
      * @param uid
      *     The UID of the structure whose animation(s) to stop.
      */
     public void stopAnimators(long uid)
     {
-        final var entry = animators.get(uid);
+        final RegisteredAnimatorEntry entry = animators.get(uid);
         if (entry != null)
             entry.stop();
     }
@@ -540,7 +538,9 @@ public final class StructureActivityManager extends Restartable
 
         static final class ReadOnlyAnimatorEntry extends RegisteredAnimatorEntry
         {
+            @GuardedBy("this")
             private final Set<Animator> animators = Collections.newSetFromMap(new IdentityHashMap<>());
+            @GuardedBy("this")
             private boolean isAborted = false;
 
             ReadOnlyAnimatorEntry(Structure targetStructure)
@@ -601,30 +601,6 @@ public final class StructureActivityManager extends Restartable
             }
 
             @Override
-            public synchronized boolean equals(final Object o)
-            {
-                if (o == this)
-                    return true;
-                if (!(o instanceof ReadOnlyAnimatorEntry other))
-                    return false;
-                return this.isAborted != other.isAborted ||
-                    this.getKey() != other.getKey() ||
-                    !this.animators.equals(other.animators);
-            }
-
-            @Override
-            public synchronized int hashCode()
-            {
-                final int prime = 31;
-                int hashCode = 1;
-                hashCode = hashCode * prime + Boolean.hashCode(this.isAborted);
-                hashCode = hashCode * prime + Long.hashCode(this.getKey());
-                hashCode = hashCode * prime + this.animators.hashCode();
-
-                return hashCode;
-            }
-
-            @Override
             public synchronized String toString()
             {
                 return "ReadOnlyAnimatorEntry("
@@ -638,7 +614,9 @@ public final class StructureActivityManager extends Restartable
 
         static final class ReadWriteAnimatorEntry extends RegisteredAnimatorEntry
         {
+            @GuardedBy("this")
             private boolean isAborted = false;
+            @GuardedBy("this")
             private @Nullable Animator animator;
 
             ReadWriteAnimatorEntry(Structure targetStructure)
@@ -713,32 +691,6 @@ public final class StructureActivityManager extends Restartable
             public boolean requiresWriteAccess()
             {
                 return true;
-            }
-
-            @Override
-            public synchronized boolean equals(final Object o)
-            {
-                if (o == this)
-                    return true;
-                if (!(o instanceof ReadWriteAnimatorEntry other))
-                    return false;
-                return this.isAborted != other.isAborted ||
-                    this.getKey() != other.getKey() ||
-                    this.getStamp() != other.getStamp() ||
-                    !Objects.equals(this.animator, other.animator);
-            }
-
-            @Override
-            public synchronized int hashCode()
-            {
-                final int prime = 31;
-                int hashCode = 1;
-                hashCode = hashCode * prime + Boolean.hashCode(this.isAborted);
-                hashCode = hashCode * prime + Long.hashCode(this.getKey());
-                hashCode = hashCode * prime + Long.hashCode(this.getStamp());
-                hashCode = hashCode * prime + Objects.hashCode(this.animator);
-
-                return hashCode;
             }
 
             @Override
