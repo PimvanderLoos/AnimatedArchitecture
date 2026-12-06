@@ -5,6 +5,7 @@ import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.windmill.Windmill;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
+import nl.pim16aap2.animatedarchitecture.core.util.Rectangle;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector2Di;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
 import org.junit.jupiter.api.Test;
@@ -22,14 +23,14 @@ class DrawbridgeTest
     void calculateAnimationRange_shouldIncludeEntireDrawbridgeWidthAlongXAxis()
     {
         // setup
-        final var structure = mock(IStructureConst.class);
-        final var min = new Vector3Di(-64, 64, -17);
+        final IStructureConst structure = mock();
+        final Vector3Di min = new Vector3Di(-64, 64, -17);
         when(structure.getCuboid()).thenReturn(new Cuboid(min, min.add(63, 3, 0)));
         when(structure.getOpenDirection()).thenReturn(MovementDirection.NORTH);
         when(structure.getRequiredPropertyValue(Property.ROTATION_POINT)).thenReturn(min);
 
         // execute
-        final var range = new Drawbridge().calculateAnimationRange(structure);
+        final Rectangle range = new Drawbridge().calculateAnimationRange(structure);
 
         // verify
         assertThat(range.getMin()).isEqualTo(new Vector2Di(-64, -20));
@@ -40,14 +41,14 @@ class DrawbridgeTest
     void calculateAnimationRange_shouldBoundWindmillRotationAroundExternalPivotOnZAxis()
     {
         // setup
-        final var structure = mock(IStructureConst.class);
-        final var min = new Vector3Di(-17, 64, -64);
+        final IStructureConst structure = mock();
+        final Vector3Di min = new Vector3Di(-17, 64, -64);
         when(structure.getCuboid()).thenReturn(new Cuboid(min, min.add(0, 3, 63)));
         when(structure.getOpenDirection()).thenReturn(MovementDirection.WEST);
         when(structure.getRequiredPropertyValue(Property.ROTATION_POINT)).thenReturn(min.add(-4, 0, 0));
 
         // execute
-        final var range = new Windmill().calculateAnimationRange(structure);
+        final Rectangle range = new Windmill().calculateAnimationRange(structure);
 
         // verify
         assertThat(range.getMin()).isEqualTo(new Vector2Di(-26, -64));

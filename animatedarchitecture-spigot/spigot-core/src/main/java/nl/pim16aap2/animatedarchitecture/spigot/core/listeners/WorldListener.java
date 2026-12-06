@@ -3,6 +3,7 @@ package nl.pim16aap2.animatedarchitecture.spigot.core.listeners;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import nl.pim16aap2.animatedarchitecture.core.animation.StructureActivityManager;
+import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
 import nl.pim16aap2.animatedarchitecture.core.managers.PowerBlockManager;
 import nl.pim16aap2.animatedarchitecture.spigot.util.SpigotAdapter;
@@ -21,7 +22,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class WorldListener extends AbstractListener
 {
     private final PowerBlockManager powerBlockManager;
-    /** Aborts active animations before the world is saved and closed. */
     private final StructureActivityManager structureActivityManager;
 
     @Inject
@@ -53,7 +53,7 @@ public final class WorldListener extends AbstractListener
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onWorldUnload(WorldUnloadEvent event)
     {
-        final var world = SpigotAdapter.wrapWorld(event.getWorld());
+        final IWorld world = SpigotAdapter.wrapWorld(event.getWorld());
         structureActivityManager.abortAnimators(animator -> animator.getSnapshot().getWorld().equals(world));
         powerBlockManager.unloadWorld(event.getWorld().getName());
     }

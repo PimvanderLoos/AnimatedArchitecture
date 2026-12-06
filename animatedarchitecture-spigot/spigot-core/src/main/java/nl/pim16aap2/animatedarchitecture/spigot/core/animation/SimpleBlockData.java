@@ -224,9 +224,9 @@ public class SimpleBlockData implements IAnimatedBlockData
     }
 
     @Override
-    public synchronized void restoreOriginalBlock(IVector3D loc)
+    public synchronized void restoreOriginalBlock()
     {
-        placeBlock(loc, false);
+        placeBlock(originalPosition, false);
     }
 
     private void placeBlock(IVector3D loc, boolean rotate)

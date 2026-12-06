@@ -1,13 +1,9 @@
 package nl.pim16aap2.animatedarchitecture.core.animation;
 
-import nl.pim16aap2.animatedarchitecture.core.api.HighlightedBlockSpawner;
 import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
-import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
-import nl.pim16aap2.animatedarchitecture.core.audio.IAudioPlayer;
-import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
 import nl.pim16aap2.animatedarchitecture.core.events.StructureActionCause;
 import nl.pim16aap2.animatedarchitecture.core.events.StructureActionType;
 import nl.pim16aap2.animatedarchitecture.core.managers.AnimationHookManager;
@@ -67,10 +63,24 @@ class AnimatorTest
         when(executor.isMainThread()).thenAnswer(invocation -> mainThread);
         when(snapshot.getCuboid()).thenReturn(SOURCE);
         final AnimationRequestData data = new AnimationRequestData(
-            activityManager, mock(IAudioPlayer.class), executor,
-            chunkLoader, hookManager, 50, mock(HighlightedBlockSpawner.class),
-            mock(IConfig.class), snapshot, StructureActionCause.SERVER,
-            1.0, false, true, DESTINATION, mock(IPlayer.class), AnimationType.MOVE_BLOCKS, StructureActionType.TOGGLE);
+            activityManager,
+            mock(),
+            executor,
+            chunkLoader,
+            hookManager,
+            50,
+            mock(),
+            mock(),
+            snapshot,
+            StructureActionCause.SERVER,
+            1.0,
+            false,
+            true,
+            DESTINATION,
+            mock(),
+            AnimationType.MOVE_BLOCKS,
+            StructureActionType.TOGGLE
+        );
         animator = new Animator(structure, data, component, blocks);
     }
 
@@ -188,7 +198,8 @@ class AnimatorTest
     private void startWithOneBlock()
     {
         allowStart();
-        when(blocks.getAnimatedBlocks()).thenReturn(List.of(mock(IAnimatedBlock.class)));
+        final IAnimatedBlock block = mock();
+        when(blocks.getAnimatedBlocks()).thenReturn(List.of(block));
         animator.startAnimation();
     }
 

@@ -26,7 +26,6 @@ public final class AnimationRequestData
     private final StructureActivityManager structureActivityManager;
     private final IAudioPlayer audioPlayer;
     private final IExecutor executor;
-    /** The chunk loader used to verify the animation's footprint before it starts. */
     private final IChunkLoader chunkLoader;
     private final AnimationHookManager animationHookManager;
     private final HighlightedBlockSpawner glowingBlockSpawner;

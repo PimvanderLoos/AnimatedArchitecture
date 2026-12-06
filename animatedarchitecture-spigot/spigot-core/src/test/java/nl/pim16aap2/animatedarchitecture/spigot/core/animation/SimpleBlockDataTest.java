@@ -24,14 +24,14 @@ class SimpleBlockDataTest
     void restoreOriginalBlock_shouldPreserveOriginalDataAfterDestinationRotation()
     {
         // setup
-        final var source = new Vector3Di(3, 64, 5);
-        final var destination = new Vector3Di(3, 64, 6);
-        final var world = mock(World.class);
-        final var sourceBlock = mock(Block.class);
-        final var destinationBlock = mock(Block.class);
-        final var animatedData = mock(Orientable.class);
-        final var originalData = mock(Orientable.class);
-        final var executor = mock(IExecutor.class);
+        final Vector3Di source = new Vector3Di(3, 64, 5);
+        final Vector3Di destination = new Vector3Di(3, 64, 6);
+        final World world = mock();
+        final Block sourceBlock = mock();
+        final Block destinationBlock = mock();
+        final Orientable animatedData = mock();
+        final Orientable originalData = mock();
+        final IExecutor executor = mock();
         when(world.getBlockAt(3, 64, 5)).thenReturn(sourceBlock);
         when(world.getBlockAt(3, 64, 6)).thenReturn(destinationBlock);
         when(sourceBlock.getBlockData()).thenReturn(animatedData);
@@ -39,12 +39,17 @@ class SimpleBlockDataTest
         when(animatedData.getAxis()).thenReturn(Axis.Y);
         when(animatedData.getAxes()).thenReturn(Set.of(Axis.Y, Axis.Z));
         when(executor.isMainThread()).thenReturn(true);
-        final var block = new SimpleBlockData(mock(AnimatedBlockDisplay.class),
-            data -> data.rotateBlock(MovementDirection.NORTH), world, source, executor);
+        final SimpleBlockData block = new SimpleBlockData(
+            mock(),
+            data -> data.rotateBlock(MovementDirection.NORTH),
+            world,
+            source,
+            executor
+        );
         block.putBlock(destination);
 
         // execute
-        block.restoreOriginalBlock(source);
+        block.restoreOriginalBlock();
 
         // verify
         verify(animatedData).setAxis(Axis.Z);

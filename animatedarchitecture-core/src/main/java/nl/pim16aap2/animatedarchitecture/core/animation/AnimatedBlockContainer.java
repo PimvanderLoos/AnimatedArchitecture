@@ -206,8 +206,7 @@ public class AnimatedBlockContainer implements IAnimatedBlockContainer
     @Override
     public void restoreBlocksOnFailure()
     {
-        putBlocks(block -> block.getAnimatedBlockData()
-            .restoreOriginalBlock(block.getStartPosition().position().toInteger()));
+        putBlocks(block -> block.getAnimatedBlockData().restoreOriginalBlock());
     }
 
     @Override

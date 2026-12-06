@@ -7,6 +7,7 @@ import lombok.experimental.ExtensionMethod;
 import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimationHook;
 import nl.pim16aap2.animatedarchitecture.core.events.StructureActionCause;
@@ -23,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
 import java.util.TimerTask;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -108,7 +110,6 @@ public final class Animator implements IAnimator
     @ToString.Exclude
     private final IExecutor executor;
 
-    /** Verifies that all chunks needed to place the structure are loaded. */
     @ToString.Exclude
     private final IChunkLoader chunkLoader;
 
@@ -332,6 +333,7 @@ public final class Animator implements IAnimator
         if (hasStarted.getAndSet(true))
             throw new IllegalStateException("Trying to start an animation again!");
 
+        // Chunks may have unloaded since the toggle preflight, before this animator was registered.
         if (!chunksAreLoaded())
         {
             log.atWarn().log("Chunks unloaded before animation could start for structure %d", getStructureUID());
@@ -378,8 +380,8 @@ public final class Animator implements IAnimator
 
     private boolean chunksAreLoaded()
     {
-        final var world = snapshot.getWorld();
-        final var mode = IChunkLoader.ChunkLoadMode.VERIFY_LOADED;
+        final IWorld world = snapshot.getWorld();
+        final IChunkLoader.ChunkLoadMode mode = IChunkLoader.ChunkLoadMode.VERIFY_LOADED;
         return chunkLoader.checkChunks(world, oldCuboid, mode) == IChunkLoader.ChunkLoadResult.PASS &&
             (oldCuboid.equals(newCuboid) ||
                 chunkLoader.checkChunks(world, newCuboid, mode) == IChunkLoader.ChunkLoadResult.PASS);
@@ -568,36 +570,37 @@ public final class Animator implements IAnimator
     }
 
     /**
-     * Finishes the animation by placing the blocks in their final position, updating the structure's coordinates, and
-     * by informing the activity manager that the animation has finished.
+     * Completes the animation or restores its source blocks after an abort, then releases its registration.
      *
      * @param blocking
      *     Whether the method should block until the animation has finished.
      *     <p>
      *     Note that this excludes database operations, which are always asynchronous.
+     * @param fromStopAnimation
+     *     Whether normal completion should mark the animation completed and schedule redstone verification for a
+     *     running mover. Used when a mover reaches its end or receives a graceful stop request.
      */
-    private void finishAnimation(boolean blocking, boolean gracefulStop)
+    private void finishAnimation(boolean blocking, boolean fromStopAnimation)
     {
-        if (blocking)
-        {
-            executor.runOnMainThreadWithResponse(() -> finishOnMainThread(gracefulStop))
-                .orTimeout(2, TimeUnit.SECONDS).join();
-            return;
-        }
-
         try
         {
-            executor.runOnMainThreadWithResponse(() -> finishOnMainThread(gracefulStop))
-                .handleExceptional(ex ->
+            final CompletableFuture<Void> completion =
+                executor.runOnMainThreadWithResponse(() -> finishOnMainThread(fromStopAnimation));
+            if (blocking)
+                completion.orTimeout(2, TimeUnit.SECONDS).join();
+            else
+                completion.handleExceptional(ex ->
                     log.atError().withCause(ex).log("Failed to finish animation for structure %d", getStructureUID()));
         }
         catch (RuntimeException e)
         {
+            if (blocking)
+                throw e;
             log.atError().withCause(e).log("Failed to finish animation for structure %d", getStructureUID());
         }
     }
 
-    private void finishOnMainThread(boolean gracefulStop)
+    private void finishOnMainThread(boolean fromStopAnimation)
     {
         executor.assertMainThread("Animations must finish on the main thread!");
         // Unload handlers run on this thread too, so a queued completion cannot claim the animation early.
@@ -617,10 +620,10 @@ public final class Animator implements IAnimator
                 animatedBlockContainer.handleAnimationCompletion();
                 if (animationType.requiresWriteAccess())
                     structure.withWriteLock(this::updateCoords);
-                if (gracefulStop && moverTask != null)
+                if (fromStopAnimation && moverTask != null)
                     executor.runAsyncLater((Runnable) structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
-                final var animation = animationData;
-                if (gracefulStop && animation != null)
+                final Animation<IAnimatedBlock> animation = animationData;
+                if (fromStopAnimation && animation != null)
                 {
                     animation.setState(AnimationState.COMPLETED);
                     animation.setRegion(oldCuboid);
