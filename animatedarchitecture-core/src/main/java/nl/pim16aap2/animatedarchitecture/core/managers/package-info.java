@@ -1,8 +1,9 @@
 /**
- * This package contains managers that manage different certain aspects of the plugin. These managers are responsible
- * for managing various tasks such the structure specifications, the limits of the plugin, the delayed command inputs,
- * the tool users, the hooks for animated blocks, the different types of structures, the database connections, the power
- * blocks and the hook for animations.
+ * Coordinates operations that span multiple structures or players.
+ * <p>
+ * {@link StructureTypeManager} lists registered types and tracks which are enabled. {@link DatabaseManager}
+ * schedules database work. For a player in the middle of a command, check {@link ToolUserManager} for an
+ * active tool or {@link DelayedCommandInputManager} for a pending reply.
  */
 @NullMarked
 package nl.pim16aap2.animatedarchitecture.core.managers;
