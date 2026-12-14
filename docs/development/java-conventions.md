@@ -3,7 +3,8 @@
 ## Contracts
 
 - Document classes, fields and public methods. Explain the contract and any side effects.
-  Give each production package a short `package-info.java` that tells readers where to start.
+  Write short `package-info.java` summaries for plugin developers and maintainers. Link public extension
+  points and examples. Separate topics with `<p>` so they render as distinct paragraphs in Javadoc.
 - Preserve JSpecify `@NullMarked` defaults. Use `@Nullable` where the contract permits absence.
   Check the existing domain exceptions before introducing a new failure type.
 - Check Lombok annotations and generated APIs before adding accessors or factory methods.

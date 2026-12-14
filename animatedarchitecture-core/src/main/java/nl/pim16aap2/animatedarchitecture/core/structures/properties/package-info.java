@@ -3,6 +3,7 @@
  * it supports, and each structure holds its own values.
  * <p>
  * Use {@link PropertyContainer#forType} to start with the defaults for a type.
+ * <p>
  * {@link PropertyContainer#snapshot()} captures an immutable view that stays unchanged when values change.
  */
 @NullMarked

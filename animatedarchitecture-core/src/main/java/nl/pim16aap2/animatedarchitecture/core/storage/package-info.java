@@ -1,5 +1,6 @@
 /**
- * Stores structures, owners and player data. The
+ * Stores structures, owners and player data.
+ * <p>
  * {@link nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager} schedules work asynchronously
  * and delegates database operations to {@link IStorage}.
  * <p>
