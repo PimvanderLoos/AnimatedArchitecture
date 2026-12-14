@@ -46,7 +46,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
 
-      - name: Test Javadoc publishing
+      - name: Test development guides and Javadoc publishing
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
       - name: Prepare Javadoc publication

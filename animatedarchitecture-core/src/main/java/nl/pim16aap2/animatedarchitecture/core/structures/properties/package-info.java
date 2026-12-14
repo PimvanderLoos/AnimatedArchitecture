@@ -1,11 +1,10 @@
 /**
- * This package contains classes that represent properties of structures.
+ * A {@link Property} describes a value such as animation speed. Each structure type declares the properties
+ * it supports, and each structure holds its own values.
  * <p>
- * These properties can be used to add additional information to structures, such as their animation speed or how they
- * handle redstone signals.
+ * Use {@link PropertyContainer#forType} to start with the defaults for a type.
  * <p>
- * Each structure type should have its own set of properties that it supports. The values of these properties can be set
- * per structure.
+ * {@link PropertyContainer#snapshot()} captures an immutable view that stays unchanged when values change.
  */
 @NullMarked
 package nl.pim16aap2.animatedarchitecture.core.structures.properties;
