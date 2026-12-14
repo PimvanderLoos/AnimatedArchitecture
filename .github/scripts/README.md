@@ -1,4 +1,7 @@
-# Javadoc publishing
+# Documentation checks and Javadoc publishing
+
+[The guide checks](test_development_docs.py) validate local references, Maven test selections and
+production package summaries. Review behavior and code examples against the implementation when they change.
 
 This directory owns documentation publication for the build workflow. `javadoc.py`
 uses only the Python standard library; `test_javadoc.py` exercises version routing,
@@ -74,14 +77,14 @@ publications.
 
 ## Local verification
 
-Run the publishing tests from the repository root:
+Run the guide and publishing tests from the repository root:
 
 ```bash
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 ```
 
-The build was verified with Temurin JDK `25.0.4+7` and Maven `3.9.9`. Local Maven
-runs need `-Dactions.run.id=0 -Dactions.run.number=0` for filtered build resources.
+The build was verified with Temurin JDK `25.0.4+7` and Maven `3.9.9`. The commands below
+use placeholder run IDs for filtered build resources.
 Reproduce the clean CI build and documentation generation in this order:
 
 ```bash
