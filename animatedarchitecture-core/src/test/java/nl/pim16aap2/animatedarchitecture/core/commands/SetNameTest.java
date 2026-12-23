@@ -12,11 +12,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -56,22 +61,53 @@ class SetNameTest
         assertFalse(assistedFactoryMocker.getFactory().newSetName(mock(), "name").availableForNonPlayers());
     }
 
-    @Test
-    void executeCommand_shouldSetNameForExistingCreator()
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void executeCommand_shouldWaitForCreatorResult(boolean accepted)
+        throws Exception
     {
+        // setup
         final IPlayer commandSender = mock();
         final Creator creator = mock();
         final String name = "my-new-portcullis";
-
+        final var pending = new CompletableFuture<Boolean>();
         when(commandSender.getPlayer()).thenReturn(Optional.of(commandSender));
         when(toolUserManager.getToolUser(commandSender)).thenReturn(Optional.of(creator));
+        when(creator.tryHandleInput(name)).thenReturn(pending.minimalCompletionStage());
 
-        assertDoesNotThrow(() ->
-            assistedFactoryMocker.getFactory().newSetName(commandSender, name).executeCommand(null));
+        // execute
+        final var result = assistedFactoryMocker.getFactory().newSetName(commandSender, name)
+            .executeCommand(null).toCompletableFuture();
 
+        // verify
+        assertThat(result).isNotDone();
+        pending.complete(accepted);
+        assertThat(result.get(1, TimeUnit.SECONDS)).isEqualTo(accepted);
         verify(toolUserManager).getToolUser(commandSender);
         UnitTestUtil.verifyNoMessagesSent(commandSender);
         verify(creator).tryHandleInput(name);
+    }
+
+    @Test
+    void executeCommand_shouldPropagateCreatorFailure()
+    {
+        // setup
+        final IPlayer commandSender = mock();
+        final Creator creator = mock();
+        final var pending = new CompletableFuture<Boolean>();
+        final var failure = new IllegalStateException("Creator stopped");
+        when(commandSender.getPlayer()).thenReturn(Optional.of(commandSender));
+        when(toolUserManager.getToolUser(commandSender)).thenReturn(Optional.of(creator));
+        when(creator.tryHandleInput("gate")).thenReturn(pending.minimalCompletionStage());
+
+        // execute
+        final var result = assistedFactoryMocker.getFactory().newSetName(commandSender, "gate")
+            .executeCommand(null).toCompletableFuture();
+        pending.completeExceptionally(failure);
+
+        // verify
+        assertThatThrownBy(() -> result.get(1, TimeUnit.SECONDS)).hasCause(failure);
+        verify(toolUserManager).getToolUser(commandSender);
     }
 
     @Test

@@ -31,13 +31,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -157,6 +162,36 @@ public class ToolUserTest
     }
 
     @Test
+    void tryHandleInput_shouldAllowRetryAndIgnoreLateCompletionAfterTimeout()
+        throws Exception
+    {
+        // setup
+        final var toolUser = new TestToolUser(context, player, Duration.ofMillis(100));
+        final var pending = new CompletableFuture<Boolean>();
+        final var first = createStep(personalizedLocalizer, stepFactory, "first",
+            new AsyncStepExecutor<>(Integer.class, input ->
+                input == 1 ? pending : CompletableFuture.completedFuture(true)));
+        final var next = createStep(personalizedLocalizer, stepFactory, "next",
+            new StepExecutorBoolean(ignored -> true));
+        setProcedure(toolUser, List.of(first, next));
+
+        // execute
+        final var result = toolUser.tryHandleInput(1).toCompletableFuture();
+
+        // verify
+        assertThatThrownBy(() -> result.get(2, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasRootCauseInstanceOf(TimeoutException.class);
+        assertThat(toolUser.isActive()).isTrue();
+        assertThat(toolUser.getCurrentStep()).contains(first);
+
+        assertThat(pending.complete(true)).isTrue();
+        assertThat(toolUser.getCurrentStep()).contains(first);
+        assertThat(toolUser.tryHandleInput(2).toCompletableFuture().get(1, TimeUnit.SECONDS)).isTrue();
+        assertThat(toolUser.getCurrentStep()).contains(next);
+    }
+
+    @Test
     @SuppressWarnings("FutureReturnValueIgnored")
     void testAsyncInputs()
         throws InstantiationException, InterruptedException
@@ -242,6 +277,12 @@ public class ToolUserTest
         public TestToolUser(Context context, IPlayer player)
         {
             super(context, player);
+            init();
+        }
+
+        TestToolUser(Context context, IPlayer player, Duration inputProcessingTimeout)
+        {
+            super(context, player, inputProcessingTimeout);
             init();
         }
 

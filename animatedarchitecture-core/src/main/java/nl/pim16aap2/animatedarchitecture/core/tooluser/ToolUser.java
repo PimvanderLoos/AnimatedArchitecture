@@ -26,8 +26,10 @@ import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import org.jetbrains.annotations.CheckReturnValue;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -70,6 +72,11 @@ public abstract class ToolUser
      * Should be accessed using {@link #acquireInputLock()} and {@link #releaseInputLock()}.
      */
     private final Semaphore inputLock = new Semaphore(1, true);
+
+    /**
+     * Time allowed to process an answer once it has been submitted.
+     */
+    private final Duration inputProcessingTimeout;
 
     protected final ToolUserManager toolUserManager;
 
@@ -120,6 +127,13 @@ public abstract class ToolUser
      */
     protected ToolUser(Context context, IPlayer player)
     {
+        this(context, player, Duration.ofSeconds(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS));
+    }
+
+    @VisibleForTesting
+    ToolUser(Context context, IPlayer player, Duration inputProcessingTimeout)
+    {
+        this.inputProcessingTimeout = inputProcessingTimeout;
         this.stepFactory = context.getStepFactory();
         this.player = player;
         this.localizer = player.getPersonalizedLocalizer();
@@ -374,7 +388,7 @@ public abstract class ToolUser
         return applyInput(obj)
             // A late result must never advance the procedure after the input lock has been released.
             .copy()
-            .orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
             .thenCompose(inputSuccess ->
             {
                 if (!isActive())
