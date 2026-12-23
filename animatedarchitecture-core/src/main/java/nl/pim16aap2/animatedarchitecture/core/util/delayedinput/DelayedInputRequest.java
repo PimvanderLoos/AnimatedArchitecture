@@ -163,22 +163,33 @@ public class DelayedInputRequest<T>
     /**
      * Provides the value that this object is waiting for.
      * <p>
-     * Calling this method after the request has already completed has no effect.
-     * <p>
-     * See {@link #completed()}.
+     * Use {@link #trySet(Object)} when multiple submissions can race.
      *
      * @param value
      *     The new value.
+     * @throws IllegalStateException If the request has already closed.
      */
-    @Locked("lock")
     public final void set(@Nullable T value)
     {
+        if (!trySet(value))
+            throw new IllegalStateException("Cannot provide input to a closed request.");
+    }
+
+    /**
+     * Accepts at most one answer, even when a second submission races with cancellation or expiry.
+     *
+     * @param value The new value.
+     * @return Whether this submission was accepted.
+     */
+    @Locked("lock")
+    public final boolean trySet(@Nullable T value)
+    {
         if (this.isDone)
-            throw new IllegalStateException(
-                String.format("Trying to provide value '%s', but already received value '%s'!", value, this.value));
+            return false;
         this.isDone = true;
         this.value = value;
         inputCondition.signal();
+        return true;
     }
 
     /**

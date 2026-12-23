@@ -101,7 +101,7 @@ public final class DelayedStructureSpecificationInputRequest extends DelayedInpu
     @Override
     protected void cleanup()
     {
-        structureSpecificationManager.cancelRequest(player);
+        structureSpecificationManager.deregister(player, this);
     }
 
     private void appendStructureInfo(Text text, Structure structure, Optional<ILocation> location)
@@ -139,6 +139,16 @@ public final class DelayedStructureSpecificationInputRequest extends DelayedInpu
         private final IExecutor executor;
         private final IConfig config;
         private final StructureSpecificationManager structureSpecificationManager;
+
+        /**
+         * Gets the configured time limit for choosing a structure.
+         *
+         * @return The selection timeout in seconds.
+         */
+        public int getTimeoutSeconds()
+        {
+            return config.specificationTimeout();
+        }
 
         /**
          * Requests the user to specify which structure they want to use out of a list of multiple.
@@ -204,7 +214,7 @@ public final class DelayedStructureSpecificationInputRequest extends DelayedInpu
          */
         public CompletableFuture<Optional<Structure>> get(List<Structure> options, IPlayer player)
         {
-            return get(Duration.ofSeconds(config.specificationTimeout()), options, player);
+            return get(Duration.ofSeconds(getTimeoutSeconds()), options, player);
         }
     }
 }
