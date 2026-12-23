@@ -65,6 +65,27 @@ class CreatorPortcullisTest extends CreatorTestsUtil
     }
 
     @Test
+    void getCurrentStepMessage_shouldUseConfiguredCommandForReviewEdits()
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var creator = startCreation();
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(true, provideInput(MovementDirection.UP));
+        Assertions.assertEquals(true, provideInput(5));
+        final ITextComponentFactory components = Mockito.mock();
+        Mockito.doAnswer(ignored -> new Text(components, UnitTestUtil.initPersonalizedLocalizer()))
+            .when(player).newText();
+
+        // execute
+        creator.getCurrentStepMessage();
+
+        // verify
+        Mockito.verify(components).newClickableTextComponent(
+            Mockito.any(), Mockito.eq("/doors UpdateCreator SET_BLOCKS_TO_MOVE"), Mockito.any());
+    }
+
+    @Test
     void provideInput_shouldAllowRetryAndReviewBeforePayment()
     {
         // setup

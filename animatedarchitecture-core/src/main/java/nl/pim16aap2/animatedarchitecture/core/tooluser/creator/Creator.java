@@ -1090,7 +1090,8 @@ public abstract class Creator extends ToolUser
         );
 
         for (final Step step : getAllSteps())
-            step.appendPropertyText(text);
+            step.appendPropertyText(text, stepName ->
+                getPlayer().formatCommand(config.primaryCommandName(), "UpdateCreator %s", stepName));
 
         text.append(
             localizer.getMessage("creator.base.review_result.footer"),

@@ -140,17 +140,25 @@ public final class Step
     }
 
     /**
-     * Creates the property information for this step using {@link #propertyName} and {@link #propertyValueSupplier}.
-     * <p>
-     * If either the property name or the associated value supplier is null, this method will return an empty optional.
-     * <p>
-     * If {@link #updatable} is true and the supplied value is not null, the text will contain clickable text to take
-     * the user back to this step.
+     * Appends this step's property using the default AnimatedArchitecture command for edit links.
+     * Use {@link #appendPropertyText(Text, Function)} to respect the player's command format and configured alias.
      *
      * @param text
      *     The text to append the property information to.
      */
     public void appendPropertyText(Text text)
+    {
+        appendPropertyText(text, stepName -> "/AnimatedArchitecture UpdateCreator " + stepName);
+    }
+
+    /**
+     * Appends the property when both a property name and a value supplier are available.
+     * Only updatable properties with a non-null value receive an edit link.
+     *
+     * @param text The text to append to.
+     * @param updateCommand Formats the command for editing the given step name.
+     */
+    public void appendPropertyText(Text text, Function<String, String> updateCommand)
     {
         if (propertyName == null || propertyValueSupplier == null)
             return;
@@ -161,7 +169,7 @@ public final class Step
         if (updatable && value != null)
             argument = arg -> arg.clickable(
                 value,
-                "/AnimatedArchitecture UpdateCreator " + this.getName(),
+                updateCommand.apply(getName()),
                 localizer.getMessage("creator.base.property.info.clickable_message"));
         else
             argument = arg -> arg.highlight(value);
