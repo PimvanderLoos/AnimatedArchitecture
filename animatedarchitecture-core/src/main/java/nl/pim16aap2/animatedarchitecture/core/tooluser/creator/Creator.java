@@ -45,6 +45,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
 import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
+import org.jetbrains.annotations.CheckReturnValue;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
@@ -52,6 +53,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -329,7 +331,7 @@ public abstract class Creator extends ToolUser
     {
         super.init();
 
-        if (name == null || !handleInput(name).join())
+        if (name == null || !handleInput(name).toCompletableFuture().join())
             runWithLock(this::prepareCurrentStep).join();
     }
 
@@ -400,12 +402,13 @@ public abstract class Creator extends ToolUser
      *     The name of the step to update.
      * @param stepValue
      *     The value to update the step with.
-     * @return A {@link CompletableFuture} that completes when the step has been updated.
+     * @return A stage that completes when the step has been updated.
      *
      * @throws IllegalStateException
      *     If the process is not in an updatable state.
      */
-    public final synchronized CompletableFuture<Boolean> update(String stepName, @Nullable Object stepValue)
+    @CheckReturnValue
+    public final synchronized CompletionStage<Boolean> update(String stepName, @Nullable Object stepValue)
     {
         if (!processIsUpdatable)
             throw new IllegalStateException(
@@ -424,7 +427,8 @@ public abstract class Creator extends ToolUser
                 stepName,
                 stepValue,
                 this
-            );
+            )
+            .minimalCompletionStage();
     }
 
     /**
@@ -457,7 +461,6 @@ public abstract class Creator extends ToolUser
         commandFactory
             .getSetOpenStatusDelayed()
             .runDelayed(getPlayer(), this, this::handleInput, null)
-            .orTimeout(10, TimeUnit.SECONDS)
             .handleExceptional(ex -> handleExceptional(ex, "prepare_set_open_status"));
     }
 
@@ -469,7 +472,6 @@ public abstract class Creator extends ToolUser
         commandFactory
             .getSetOpenDirectionDelayed()
             .runDelayed(getPlayer(), this, this::handleInput, null)
-            .orTimeout(10, TimeUnit.SECONDS)
             .handleExceptional(ex -> handleExceptional(ex, "prepare_set_open_direction"));
     }
 
@@ -777,7 +779,6 @@ public abstract class Creator extends ToolUser
                 "creator.base.error.invalid_option",
                 arg -> arg.localizedHighlight(direction.getLocalizationKey())
             );
-            prepareSetOpenDirection();
             return false;
         }
         movementDirection = direction;

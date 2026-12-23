@@ -89,8 +89,7 @@ public class EventListeners extends AbstractListener
             {
                 event.setCancelled(true);
                 toolUser
-                    .handleInput(SpigotAdapter.wrapLocation(event.getClickedBlock().getLocation()))
-                    .orTimeout(100, TimeUnit.MILLISECONDS)
+                    .tryHandleInput(SpigotAdapter.wrapLocation(event.getClickedBlock().getLocation()))
                     .handleExceptional(e -> log.atError().withCause(e).log(
                         "Failed to handle input for player %s clicking block %s",
                         event.getPlayer().getName(),

@@ -303,7 +303,7 @@ public class CreatorTestsUtil
             assertNotNull(stepName);
 
             assertTrue(
-                creator.handleInput(obj).join(),
+                creator.handleInput(obj).toCompletableFuture().join(),
                 String.format("IDX: %d, Input: %s, Step: %s", idx, obj, stepName)
             );
         }

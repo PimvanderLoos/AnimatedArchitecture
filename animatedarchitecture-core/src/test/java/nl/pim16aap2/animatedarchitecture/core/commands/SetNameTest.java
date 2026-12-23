@@ -71,7 +71,7 @@ class SetNameTest
 
         verify(toolUserManager).getToolUser(commandSender);
         UnitTestUtil.verifyNoMessagesSent(commandSender);
-        verify(creator).handleInput(name);
+        verify(creator).tryHandleInput(name);
     }
 
     @Test
@@ -104,7 +104,7 @@ class SetNameTest
                 .getFactory()
                 .newSetName(commandSender, name)
                 .executeCommand(null)
-                .get()
+                .toCompletableFuture().get()
         );
 
         assertTrue(exception.isUserInformed());
@@ -132,7 +132,7 @@ class SetNameTest
                 .getFactory()
                 .newSetName(commandSender, name)
                 .executeCommand(null)
-                .get()
+                .toCompletableFuture().get()
         );
 
         assertTrue(exception.isUserInformed());

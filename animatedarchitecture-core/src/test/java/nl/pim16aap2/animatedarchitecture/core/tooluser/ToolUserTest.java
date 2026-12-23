@@ -121,13 +121,39 @@ public class ToolUserTest
 
         // Execute all steps.
         for (int idx = 0; idx < stepCount; idx++)
-            Assertions.assertTrue(toolUser.handleInput(false).join());
+            Assertions.assertTrue(toolUser.handleInput(false).toCompletableFuture().join());
 
         // Verify that all the values in the tool user are present and in the correct order.
         final List<Integer> values = toolUser.getValues();
         Assertions.assertEquals(stepCount, values.size());
         for (int idx = 0; idx < stepCount; idx++)
             Assertions.assertEquals(idx, values.get(idx));
+    }
+
+    @Test
+    void tryHandleInput_shouldIgnoreRepeatedActionsDuringAnAsyncStep()
+        throws InstantiationException
+    {
+        // setup
+        final var toolUser = new TestToolUser(context, player);
+        final var pending = new CompletableFuture<Boolean>();
+        setProcedure(toolUser, List.of(
+            createStep(personalizedLocalizer, stepFactory, "first",
+                new AsyncStepExecutor<>(Integer.class, i -> pending)),
+            createStep(personalizedLocalizer, stepFactory, "next", new StepExecutorBoolean(ignored -> true))
+        ));
+
+        // execute
+        final var first = toolUser.tryHandleInput(1);
+        final var second = toolUser.tryHandleInput(1);
+
+        // verify
+        Assertions.assertFalse(second.toCompletableFuture().join());
+        pending.complete(true);
+        Assertions.assertTrue(first.toCompletableFuture().join());
+        Assertions.assertFalse(toolUser.tryHandleInput(1).toCompletableFuture().join());
+        Assertions.assertEquals("next", toolUser.getCurrentStep().orElseThrow().getName());
+        Assertions.assertTrue(toolUser.tryHandleInput(true).toCompletableFuture().join());
     }
 
     @Test

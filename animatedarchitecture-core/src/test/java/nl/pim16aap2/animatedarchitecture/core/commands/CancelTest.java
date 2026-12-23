@@ -3,6 +3,7 @@ package nl.pim16aap2.animatedarchitecture.core.commands;
 import nl.pim16aap2.animatedarchitecture.core.UnitTestUtil;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.managers.DelayedCommandInputManager;
 import nl.pim16aap2.animatedarchitecture.core.managers.StructureSpecificationManager;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.testing.AssistedFactoryMocker;
@@ -15,10 +16,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static nl.pim16aap2.animatedarchitecture.core.commands.CommandTestingUtil.initCommandSenderPermissions;
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Timeout(1)
@@ -48,6 +47,23 @@ class CancelTest
         cancel.cancelPlayer(commandSender);
 
         // Verify
+        UnitTestUtil.assertThatMessageable(commandSender).sentSuccessMessage("commands.cancel.success");
+    }
+
+    @Test
+    void cancelPlayer_shouldAlsoCancelAnOutstandingInputPrompt()
+    {
+        // setup
+        final DelayedCommandInputManager inputs = mock();
+        final DelayedCommandInputRequest<?> input = mock();
+        doReturn(Optional.of(input)).when(inputs).getInputRequest(commandSender);
+        final var cancel = factory.injectParameter(inputs).getFactory().newCancel(commandSender);
+
+        // execute
+        cancel.cancelPlayer(commandSender);
+
+        // verify
+        verify(input).cancel();
         UnitTestUtil.assertThatMessageable(commandSender).sentSuccessMessage("commands.cancel.success");
     }
 
@@ -92,13 +108,11 @@ class CancelTest
         initCommandSenderPermissions(commandSender, true, true);
 
         // Execute
-        assertDoesNotThrow(() -> factory
+        CommandTestingUtil.assertCompletes(factory
             .injectParameters(executor, toolUserManager)
             .getFactory()
             .newCancel(commandSender)
-            .run()
-            .get(1, TimeUnit.SECONDS)
-        );
+            .run());
 
         // Verify
         verify(toolUserManager).cancelToolUser(commandSender);

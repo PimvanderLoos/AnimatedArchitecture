@@ -22,7 +22,6 @@ import org.mockito.quality.Strictness;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -123,7 +122,7 @@ class NewStructureTest
     void testServer()
     {
         final IServer server = mock(IServer.class, Answers.CALLS_REAL_METHODS);
-        assertDoesNotThrow(() -> factory.newNewStructure(server, doorType, null).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newNewStructure(server, doorType, null).run());
         verify(toolUserManager, never()).startToolUser(any(), anyInt());
     }
 
@@ -139,12 +138,10 @@ class NewStructureTest
             .getCreator(any(), any(), any()))
             .thenAnswer(inv -> name.equals(inv.getArgument(2, String.class)) ? namedCreator : unnamedCreator);
 
-        assertDoesNotThrow(
-            () -> factory.newNewStructure(commandSender, doorType).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newNewStructure(commandSender, doorType).run());
         verify(toolUserManager).startToolUser(unnamedCreator, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
 
-        assertDoesNotThrow(
-            () -> factory.newNewStructure(commandSender, doorType, name).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newNewStructure(commandSender, doorType, name).run());
         verify(toolUserManager).startToolUser(namedCreator, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
     }
 

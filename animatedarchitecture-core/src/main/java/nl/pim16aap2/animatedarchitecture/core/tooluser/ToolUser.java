@@ -23,6 +23,7 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureAnimationReque
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureBuilder;
 import nl.pim16aap2.animatedarchitecture.core.text.Text;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import org.jetbrains.annotations.CheckReturnValue;
 import org.jspecify.annotations.Nullable;
@@ -31,7 +32,9 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -49,7 +52,8 @@ import java.util.function.Supplier;
  * that only one input can be processed at a time. If multiple inputs are provided, they will be processed in the order
  * they were received. The lock is not thread-specific, so subclasses should be careful around threading issues. If a
  * subclass needs to perform multiple operations that require the lock, it should use the {@link #runWithLock(Supplier)}
- * method.
+ * method. For player actions that should be ignored while the previous input is still being processed,
+ * use {@link #tryHandleInput(Object)}.
  */
 @CustomLog
 @ExtensionMethod(CompletableFutureExtensions.class)
@@ -368,10 +372,22 @@ public abstract class ToolUser
         final boolean isLastStep = !procedure.hasNextStep();
 
         return applyInput(obj)
+            // A late result must never advance the procedure after the input lock has been released.
+            .copy()
+            .orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .thenCompose(inputSuccess ->
             {
+                if (!isActive())
+                    return CompletableFuture.completedFuture(inputSuccess);
+
                 if (!inputSuccess)
+                {
+                    // A delayed request is consumed even when the value is rejected. Reopen the same prompt.
+                    final var step = procedure.getCurrentStep();
+                    if (step != null && step.waitForUserInput() && step.getStepPreparation() != null)
+                        return prepareCurrentStep().thenApply(ignored -> false);
                     return CompletableFuture.completedFuture(false);
+                }
 
                 if (isLastStep)
                 {
@@ -395,9 +411,11 @@ public abstract class ToolUser
      *
      * @param obj
      *     The input to handle. What actual type is expected depends on the step.
-     * @return True if the input was processed successfully.
+     * @return A read-only stage indicating whether this input was accepted. This includes preparing the next step
+     * but excludes waiting for the next input.
      */
-    public final CompletableFuture<Boolean> handleInput(@Nullable Object obj)
+    @CheckReturnValue
+    public final CompletionStage<Boolean> handleInput(@Nullable Object obj)
     {
         assertInitialized();
 
@@ -406,13 +424,40 @@ public abstract class ToolUser
             return runWithLock(() ->
                 handleInputWithLock(obj))
                 .withExceptionContext(() ->
-                    String.format("Handling input '%s' for ToolUser '%s'!", obj, toMinimalString()));
+                    String.format("Handling input '%s' for ToolUser '%s'!", obj, toMinimalString()))
+                .minimalCompletionStage();
         }
         catch (Exception e)
         {
-            return CompletableFuture.failedFuture(new RuntimeException(
+            return CompletableFuture.failedStage(new RuntimeException(
                 "Failed to handle input '" + obj + "' for ToolUser '" + toMinimalString() + "'!", e));
         }
+    }
+
+    /**
+     * Handles a player action only when the current step is ready for that input. In particular a second
+     * block click during a protection check must not block the server thread or fill in the next position.
+     *
+     * @param input The value supplied by the player.
+     * @return Whether this action completed the current step.
+     */
+    @CheckReturnValue
+    public final CompletionStage<Boolean> tryHandleInput(Object input)
+    {
+        assertInitialized();
+        if (!inputLock.tryAcquire())
+            return CompletableFuture.completedStage(false);
+
+        return runWithAcquiredLock(() ->
+        {
+            final var step = procedure.getCurrentStep();
+            if (!isActive() || step == null || !step.getStepExecutor().validInput(input))
+            {
+                player.sendError("commands.base.error.not_waiting");
+                return CompletableFuture.completedFuture(false);
+            }
+            return handleInputWithLock(input);
+        }).minimalCompletionStage();
     }
 
     /**
@@ -432,6 +477,11 @@ public abstract class ToolUser
     {
         assertInitialized();
         acquireInputLock();
+        return runWithAcquiredLock(supplier);
+    }
+
+    private <T> CompletableFuture<T> runWithAcquiredLock(Supplier<CompletableFuture<T>> supplier)
+    {
         try
         {
             return supplier.get().whenComplete((ignored, ex) -> releaseInputLock());

@@ -15,9 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Timeout(1)
@@ -53,7 +51,7 @@ class RestartTest
     void test()
     {
         UnitTestUtil.initMessageable(commandSender);
-        assertDoesNotThrow(() -> factory.newRestart(commandSender).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newRestart(commandSender).run());
         verify(platform).restartPlugin();
     }
 }

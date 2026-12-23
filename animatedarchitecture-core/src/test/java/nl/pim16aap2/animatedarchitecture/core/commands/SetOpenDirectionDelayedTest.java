@@ -21,9 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
@@ -87,12 +85,12 @@ class SetOpenDirectionDelayedTest
         final var setOpenDirectionDelayed = new SetOpenDirectionDelayed(context, inputRequestFactory);
         UnitTestUtil.initMessageable(commandSender);
 
-        final CompletableFuture<?> result0 = setOpenDirectionDelayed.runDelayed(commandSender, structureRetriever);
-        final CompletableFuture<?> result1 =
+        final var result0 = setOpenDirectionDelayed.runDelayed(commandSender, structureRetriever);
+        final var result1 =
             setOpenDirectionDelayed.provideDelayedInput(commandSender, MovementDirection.UP);
 
-        assertDoesNotThrow(() -> result0.get(1, TimeUnit.SECONDS));
-        assertDoesNotThrow(() -> result1.get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(result0);
+        CommandTestingUtil.assertCompletes(result1);
 
         verify(commandFactory, times(1))
             .newSetOpenDirection(commandSender, structureRetriever, MovementDirection.UP);

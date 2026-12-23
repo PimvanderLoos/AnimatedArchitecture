@@ -9,7 +9,6 @@ import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetr
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetrieverFactory;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.PowerBlockRelocator;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -24,7 +23,6 @@ import org.mockito.quality.Strictness;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.mockito.Mockito.*;
 
@@ -85,16 +83,14 @@ class MovePowerBlockTest
     void testServer()
     {
         final IServer server = mock(IServer.class, Answers.CALLS_REAL_METHODS);
-        Assertions.assertDoesNotThrow(
-            () -> factory.newMovePowerBlock(server, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newMovePowerBlock(server, structureRetriever).run());
         verify(toolUserManager, never()).startToolUser(Mockito.any(), anyInt());
     }
 
     @Test
     void testExecution()
     {
-        Assertions.assertDoesNotThrow(
-            () -> factory.newMovePowerBlock(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newMovePowerBlock(commandSender, structureRetriever).run());
         verify(toolUserManager).startToolUser(Mockito.any(), anyInt());
     }
 }

@@ -9,6 +9,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Represents the confirm command, which is used to confirm actions AnimatedArchitecture is waiting on.
@@ -45,7 +46,7 @@ public class Confirm extends BaseCommand
     }
 
     @Override
-    protected CompletableFuture<?> executeCommand(PermissionsStatus permissions)
+    protected CompletionStage<?> executeCommand(PermissionsStatus permissions)
     {
         final var toolUser = toolUserManager.getToolUser(((IPlayer) getCommandSender()).getUUID());
         if (toolUser.isPresent())

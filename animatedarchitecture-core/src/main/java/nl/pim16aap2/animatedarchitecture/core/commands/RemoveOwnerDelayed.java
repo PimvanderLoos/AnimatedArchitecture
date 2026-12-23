@@ -6,7 +6,7 @@ import lombok.ToString;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Delayed version of {@link RemoveOwner}.
@@ -32,7 +32,7 @@ public class RemoveOwnerDelayed extends DelayedCommand<IPlayer>
     }
 
     @Override
-    protected CompletableFuture<?> delayedInputExecutor(
+    protected CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         IPlayer targetPlayer)

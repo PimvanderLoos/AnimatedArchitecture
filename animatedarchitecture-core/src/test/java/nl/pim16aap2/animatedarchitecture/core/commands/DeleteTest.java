@@ -22,9 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Timeout(1)
@@ -82,7 +80,7 @@ class DeleteTest
     void testServer()
     {
         final IServer server = mock(IServer.class, Answers.CALLS_REAL_METHODS);
-        assertDoesNotThrow(() -> factory.newDelete(server, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newDelete(server, structureRetriever).run());
         verify(databaseManager).deleteStructure(door, null);
     }
 
@@ -92,27 +90,23 @@ class DeleteTest
         // No permissions, so not allowed.
         CommandTestingUtil.initCommandSenderPermissions(commandSender, false, false);
         UnitTestUtil.initMessageable(commandSender);
-        assertDoesNotThrow(
-            () -> factory.newDelete(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newDelete(commandSender, structureRetriever).run());
         verify(databaseManager, never()).deleteStructure(door, commandSender);
 
         // Has user permission, but not an owner, so not allowed.
         CommandTestingUtil.initCommandSenderPermissions(commandSender, true, false);
-        assertDoesNotThrow(
-            () -> factory.newDelete(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newDelete(commandSender, structureRetriever).run());
         verify(databaseManager, never()).deleteStructure(door, commandSender);
 
         // Has user permission, and is owner, so allowed.
         when(door.getOwner(commandSender)).thenReturn(Optional.of(CommandTestingUtil.structureOwnerCreator));
-        assertDoesNotThrow(
-            () -> factory.newDelete(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newDelete(commandSender, structureRetriever).run());
         verify(databaseManager, times(1)).deleteStructure(door, commandSender);
 
         // Admin permission, so allowed, despite not being owner.
         when(door.getOwner(commandSender)).thenReturn(Optional.empty());
         CommandTestingUtil.initCommandSenderPermissions(commandSender, true, true);
-        assertDoesNotThrow(
-            () -> factory.newDelete(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newDelete(commandSender, structureRetriever).run());
         verify(databaseManager, times(2)).deleteStructure(door, commandSender);
     }
 }

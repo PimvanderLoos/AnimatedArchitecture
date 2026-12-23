@@ -85,7 +85,6 @@ class CreatorFullTest extends CreatorTestsUtil
         );
     }
 
-    @SuppressWarnings("OptionalGetWithoutIsPresent")
     @Test
     void delayedOpenDirectionInput()
     {
@@ -106,16 +105,17 @@ class CreatorFullTest extends CreatorTestsUtil
             UnitTestUtil.getLocation(powerblock, world)
         );
 
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(false).join());
-
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(MovementDirection.EAST).join());
-
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(openDirection).join());
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(false, provideInput(MovementDirection.EAST));
+        Assertions.assertEquals(true, provideInput(openDirection));
 
         testCreation(creator, structure, true);
+    }
+
+    private Object provideInput(Object input)
+    {
+        return delayedCommandInputManager.getInputRequest(player).orElseThrow()
+            .provide(input).toCompletableFuture().join();
     }
 
     private static class CreatorTestImpl extends Creator

@@ -5,7 +5,7 @@ import jakarta.inject.Singleton;
 import lombok.ToString;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Delayed version of {@link SetOpenStatus}.
@@ -31,7 +31,7 @@ public class SetOpenStatusDelayed extends DelayedCommand<Boolean>
     }
 
     @Override
-    protected CompletableFuture<?> delayedInputExecutor(
+    protected CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         Boolean isOpen)
