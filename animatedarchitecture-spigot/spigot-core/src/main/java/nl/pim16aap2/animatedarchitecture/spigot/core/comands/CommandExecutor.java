@@ -93,9 +93,11 @@ class CommandExecutor
 
     void confirm(CommandContext<ICommandSender> context)
     {
-        commandFactory
-            .newConfirm(context.getSender())
-            .runWithRawResult()
+        final String stepName = PARAM_STEP_NAME.getNullable(context);
+        final var command = stepName == null ?
+            commandFactory.newConfirm(context.getSender()) :
+            commandFactory.newConfirm(context.getSender(), stepName);
+        command.runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "confirm"));
     }
 

@@ -115,6 +115,8 @@ public class CreatorTestsUtil
     @Mock
     protected CommandFactory commandFactory;
 
+    protected SetOpenDirectionDelayed setOpenDirectionDelayed;
+
     @Mock
     protected IExecutor executor;
 
@@ -248,7 +250,7 @@ public class CreatorTestsUtil
         final var setOpenStatusDelayed = new SetOpenStatusDelayed(commandContext, assistedFactory.getFactory());
         when(commandFactory.getSetOpenStatusDelayed()).thenReturn(setOpenStatusDelayed);
 
-        final var setOpenDirectionDelayed = new SetOpenDirectionDelayed(commandContext, assistedFactory.getFactory());
+        setOpenDirectionDelayed = new SetOpenDirectionDelayed(commandContext, assistedFactory.getFactory());
         when(commandFactory.getSetOpenDirectionDelayed()).thenReturn(setOpenDirectionDelayed);
 
         final var setBlocksToMoveDelayed = new SetBlocksToMoveDelayed(commandContext, assistedFactory.getFactory());

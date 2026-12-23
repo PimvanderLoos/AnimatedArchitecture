@@ -64,6 +64,9 @@ import java.util.concurrent.TimeUnit;
 @ExtensionMethod(CompletableFutureExtensions.class)
 public abstract class Creator extends ToolUser
 {
+    private static final String REVIEW_RESULT = "REVIEW_RESULT";
+    private static final String CONFIRM_STRUCTURE_PRICE = "CONFIRM_STRUCTURE_PRICE";
+
     protected final LimitsManager limitsManager;
 
     protected final StructureBuilder structureBuilder;
@@ -244,7 +247,7 @@ public abstract class Creator extends ToolUser
         factoryProvideName = stepFactory
             .stepName(localizer, "SET_NAME")
             .stepExecutor(new StepExecutorString(this::completeNamingStep))
-            .propertyName(localizer.getMessage("creator.base.property.type"))
+            .propertyName(localizer.getMessage("creator.base.property.name"))
             .propertyValueSupplier(this::getName)
             .updatable(true)
             .textSupplier(text -> text.append(
@@ -306,13 +309,13 @@ public abstract class Creator extends ToolUser
             .textSupplier(this::setOpenDirectionTextSupplier);
 
         factoryReviewResult = stepFactory
-            .stepName(localizer, "REVIEW_RESULT")
-            .stepExecutor(new StepExecutorBoolean(ignored -> true))
+            .stepName(localizer, REVIEW_RESULT)
+            .stepExecutor(new StepExecutorBoolean(this::completeReview))
             .stepPreparation(this::prepareReviewResult)
             .textSupplier(this::reviewResultTextSupplier);
 
         factoryConfirmPrice = stepFactory
-            .stepName(localizer, "CONFIRM_STRUCTURE_PRICE")
+            .stepName(localizer, CONFIRM_STRUCTURE_PRICE)
             .stepExecutor(new StepExecutorBoolean(this::confirmPrice))
             .skipCondition(this::skipConfirmPrice)
             .textSupplier(this::confirmPriceTextSupplier)
@@ -402,23 +405,19 @@ public abstract class Creator extends ToolUser
      *     The name of the step to update.
      * @param stepValue
      *     The value to update the step with.
-     * @return A stage that completes when the step has been updated.
-     *
-     * @throws IllegalStateException
-     *     If the process is not in an updatable state.
+     * @return Whether editing started. Invalid or stale requests leave the current step unchanged.
      */
     @CheckReturnValue
-    public final synchronized CompletionStage<Boolean> update(String stepName, @Nullable Object stepValue)
+    public final CompletionStage<Boolean> update(String stepName, @Nullable Object stepValue)
     {
-        if (!processIsUpdatable)
-            throw new IllegalStateException(
-                "Trying to update step " + stepName + " with value " + stepValue +
-                    " while the process is not in an updatable state!");
-        processIsUpdatable = false;
-
         return runWithLock(
             () ->
             {
+                if (!beginUpdate(stepName))
+                {
+                    getPlayer().sendError("creator.base.error.invalid_option", arg -> arg.highlight(stepName));
+                    return CompletableFuture.completedFuture(false);
+                }
                 insertStep(stepName);
                 return prepareCurrentStep();
             })
@@ -429,6 +428,45 @@ public abstract class Creator extends ToolUser
                 this
             )
             .minimalCompletionStage();
+    }
+
+    private synchronized boolean beginUpdate(String stepName)
+    {
+        if (!isActive() || !processIsUpdatable || getAllSteps().stream()
+            .noneMatch(step -> step.isUpdatable() && step.getName().equals(stepName)))
+            return false;
+        processIsUpdatable = false;
+        return true;
+    }
+
+    /**
+     * Confirms a review or price prompt. Clickable prompts identify their step so a repeated review click
+     * cannot accept a subsequent purchase. A manually typed confirmation may omit the step name.
+     *
+     * @param stepName The step named by the prompt, or null for a manual confirmation.
+     * @return Whether the confirmation was accepted.
+     */
+    @CheckReturnValue
+    public final CompletionStage<Boolean> confirm(@Nullable String stepName)
+    {
+        return runWithLock(() ->
+        {
+            final String current = getCurrentStep().map(Step::getName).orElse("");
+            if (!isActive() || !(REVIEW_RESULT.equals(current) || CONFIRM_STRUCTURE_PRICE.equals(current)) ||
+                (stepName != null && !stepName.equals(current)))
+            {
+                getPlayer().sendError("commands.confirm.error.no_confirmation_request");
+                return CompletableFuture.completedFuture(false);
+            }
+            return handleInputWithLock(true);
+        }).minimalCompletionStage();
+    }
+
+    private synchronized boolean completeReview(boolean confirmed)
+    {
+        if (confirmed)
+            processIsUpdatable = false;
+        return confirmed;
     }
 
     /**
@@ -1052,7 +1090,7 @@ public abstract class Creator extends ToolUser
         );
 
         for (final Step step : getAllSteps())
-            step.appendPropertyText(getPlayer().newText());
+            step.appendPropertyText(text);
 
         text.append(
             localizer.getMessage("creator.base.review_result.footer"),
@@ -1060,7 +1098,7 @@ public abstract class Creator extends ToolUser
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.review_result.footer.arg0.message"),
                 TextType.CLICKABLE_CONFIRM,
-                getPlayer().formatCommand(config.primaryCommandName(), "confirm"),
+                getPlayer().formatCommand(config.primaryCommandName(), "confirm %s", REVIEW_RESULT),
                 localizer.getMessage("creator.base.review_result.footer.arg0.hint")),
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.review_result.footer.arg1.message"),
@@ -1083,7 +1121,7 @@ public abstract class Creator extends ToolUser
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.confirm_structure_price.arg2.message"),
                 TextType.CLICKABLE_CONFIRM,
-                getPlayer().formatCommand(config.primaryCommandName(), "confirm"),
+                getPlayer().formatCommand(config.primaryCommandName(), "confirm %s", CONFIRM_STRUCTURE_PRICE),
                 localizer.getMessage("creator.base.confirm_structure_price.arg2.hint")),
 
             arg -> arg.clickable(

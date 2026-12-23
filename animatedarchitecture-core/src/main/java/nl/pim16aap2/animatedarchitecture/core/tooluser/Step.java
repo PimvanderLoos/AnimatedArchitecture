@@ -90,8 +90,9 @@ public final class Step
      * This is used for the review step, where the user can review the selected settings and revisit those that they
      * would like to change.
      * <p>
-     * This setting has no effect when either {@link #propertyValueSupplier} or {@link #propertyName} is null.
+     * The review shows an edit link only when a property name and value are available.
      */
+    @Getter
     private final boolean updatable;
 
     /**
