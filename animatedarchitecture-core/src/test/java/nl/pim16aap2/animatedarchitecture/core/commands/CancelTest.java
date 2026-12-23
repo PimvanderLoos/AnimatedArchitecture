@@ -15,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
 import static nl.pim16aap2.animatedarchitecture.core.commands.CommandTestingUtil.initCommandSenderPermissions;
@@ -57,14 +58,44 @@ class CancelTest
         final DelayedCommandInputManager inputs = mock();
         final DelayedCommandInputRequest<?> input = mock();
         doReturn(Optional.of(input)).when(inputs).getInputRequest(commandSender);
-        final var cancel = factory.injectParameter(inputs).getFactory().newCancel(commandSender);
+        when(input.tryCancel()).thenReturn(true);
+        final ToolUserManager tools = mock();
+        final StructureSpecificationManager selections = mock();
+        final var cancel = factory.injectParameters(inputs, tools, selections).getFactory().newCancel(commandSender);
 
         // execute
         cancel.cancelPlayer(commandSender);
 
         // verify
-        verify(input).cancel();
+        verify(input).tryCancel();
+        verify(tools).cancelToolUser(commandSender);
+        verify(selections).cancelRequest(commandSender);
         UnitTestUtil.assertThatMessageable(commandSender).sentSuccessMessage("commands.cancel.success");
+    }
+
+    @Test
+    void cancelPlayer_shouldNotReportSuccessWhenAnAnswerWonTheRace()
+    {
+        // setup
+        final DelayedCommandInputManager inputs = mock();
+        final IExecutor executor = mock();
+        final var cancel = factory.injectParameter(inputs).getFactory().newCancel(commandSender);
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor())
+        {
+            when(executor.getVirtualExecutor()).thenReturn(threads);
+            final var input = new DelayedCommandInputRequest<>(
+                5000, 1, commandSender, CommandDefinition.SET_NAME, CompletableFuture::completedFuture,
+                null, String.class, null, executor, inputs);
+            // Return the request that /cancel looked up just before the player answered.
+            doReturn(Optional.of(input)).when(inputs).getInputRequest(commandSender);
+            input.provide("gate").toCompletableFuture().join();
+
+            // execute
+            cancel.cancelPlayer(commandSender);
+
+            // verify
+            UnitTestUtil.assertThatMessageable(commandSender).sentErrorMessage("commands.cancel.no_process");
+        }
     }
 
     @Test

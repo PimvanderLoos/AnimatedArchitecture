@@ -59,6 +59,7 @@ class DelayedInputRequestTest
         final CompletableFuture<Optional<String>> output = request.getInputResult();
 
         request.set(firstInput);
+        assertFalse(request.tryCancel());
         assertFalse(request.trySet(secondInput));
         assertThrows(IllegalStateException.class, () -> request.set(secondInput));
 
@@ -89,6 +90,22 @@ class DelayedInputRequestTest
         assertTrue(request.success());
         assertTrue(result.isPresent());
         assertEquals(inputString, result.get());
+    }
+
+    @Test
+    void tryCancel_shouldOnlyAcceptTheFirstCancellation()
+    {
+        // setup
+        final var request = new DelayedInputRequestImpl(5, TimeUnit.SECONDS, executor);
+
+        // execute
+        final boolean cancelled = request.tryCancel();
+
+        // verify
+        assertTrue(cancelled);
+        assertFalse(request.tryCancel());
+        assertFalse(request.trySet("late"));
+        assertTrue(request.cancelled());
     }
 
     @Test
@@ -123,6 +140,7 @@ class DelayedInputRequestTest
         assertTrue(duration < Duration.ofSeconds(1).toNanos());
 
         assertEquals(DelayedInputRequest.Status.TIMED_OUT, request.getStatus());
+        assertFalse(request.tryCancel());
         assertFalse(request.success());
         assertFalse(request.cancelled());
         assertTrue(request.timedOut());

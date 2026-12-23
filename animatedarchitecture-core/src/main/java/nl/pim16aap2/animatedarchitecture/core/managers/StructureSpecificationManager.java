@@ -97,10 +97,7 @@ public final class StructureSpecificationManager extends Restartable
     public boolean cancelRequest(IPlayer player)
     {
         final DelayedInputRequest<String> removed = requests.remove(player);
-        if (removed == null)
-            return false;
-        removed.cancel();
-        return true;
+        return removed != null && removed.tryCancel();
     }
 
     @Override

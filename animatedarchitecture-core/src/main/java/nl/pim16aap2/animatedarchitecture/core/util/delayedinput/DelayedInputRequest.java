@@ -148,16 +148,27 @@ public class DelayedInputRequest<T>
      * <p>
      * Calling this method after the request has already completed has no effect.
      * <p>
-     * See {@link #completed()}.
+     * Use {@link #tryCancel()} to check whether cancellation succeeded.
      */
-    @Locked("lock")
     public final void cancel()
     {
+        tryCancel();
+    }
+
+    /**
+     * Cancels this request if it is still waiting for input.
+     *
+     * @return True only if this call cancelled the request.
+     */
+    @Locked("lock")
+    public final boolean tryCancel()
+    {
         if (this.isDone)
-            return;
+            return false;
         this.isCancelled = true;
         this.isDone = true;
         this.inputCondition.signal();
+        return true;
     }
 
     /**

@@ -56,11 +56,12 @@ public class Cancel extends BaseCommand
 
     void cancelPlayer(IPlayer player)
     {
-        final var input = delayedCommandInputManager.getInputRequest(player);
-        input.ifPresent(DelayedCommandInputRequest::cancel);
+        final boolean cancelledInput = delayedCommandInputManager.getInputRequest(player)
+            .map(DelayedCommandInputRequest::tryCancel)
+            .orElse(false);
         final boolean cancelledTool = toolUserManager.cancelToolUser(player);
         final boolean cancelledSelection = structureSpecificationManager.cancelRequest(player);
-        if (cancelledTool || cancelledSelection || input.isPresent())
+        if (cancelledTool || cancelledSelection || cancelledInput)
             getCommandSender().sendSuccess("commands.cancel.success");
         else
             getCommandSender().sendError("commands.cancel.no_process");
