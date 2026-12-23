@@ -296,6 +296,18 @@ public class CreatorTestsUtil
             .build();
     }
 
+    /**
+     * Answers the player's current delayed prompt and waits for the command result.
+     *
+     * @param input The answer to submit.
+     * @return The result of processing the answer.
+     */
+    protected Object provideInput(Object input)
+    {
+        return delayedCommandInputManager.getInputRequest(player).orElseThrow()
+            .provide(input).toCompletableFuture().join();
+    }
+
     public void applySteps(Creator creator, Object... input)
     {
         for (int idx = 0; idx < input.length; ++idx)

@@ -112,12 +112,6 @@ class CreatorFullTest extends CreatorTestsUtil
         testCreation(creator, structure, true);
     }
 
-    private Object provideInput(Object input)
-    {
-        return delayedCommandInputManager.getInputRequest(player).orElseThrow()
-            .provide(input).toCompletableFuture().join();
-    }
-
     private static class CreatorTestImpl extends Creator
     {
         private final Structure structure;

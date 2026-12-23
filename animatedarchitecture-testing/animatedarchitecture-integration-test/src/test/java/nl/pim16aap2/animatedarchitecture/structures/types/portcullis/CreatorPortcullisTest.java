@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.OptionalInt;
@@ -124,11 +125,16 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         Assertions.assertFalse(creator.confirm("REVIEW_RESULT").toCompletableFuture().join());
         Assertions.assertFalse(creator.update("SET_NAME", null).toCompletableFuture().join());
         Assertions.assertEquals("CONFIRM_STRUCTURE_PRICE", creator.getCurrentStep().orElseThrow().getName());
+        Mockito.verify(economyManager, Mockito.never())
+            .buyStructure(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt());
         Mockito.verifyNoInteractions(databaseManager);
+
         Assertions.assertTrue(creator.confirm("CONFIRM_STRUCTURE_PRICE").toCompletableFuture().join());
         Assertions.assertFalse(creator.isActive());
         Mockito.verify(economyManager).buyStructure(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt());
-        Mockito.verify(databaseManager).addStructure(Mockito.any(), Mockito.eq(player));
+        final var inserted = ArgumentCaptor.forClass(Structure.class);
+        Mockito.verify(databaseManager).addStructure(inserted.capture(), Mockito.eq(player));
+        Assertions.assertEquals(7, inserted.getValue().getRequiredPropertyValue(Property.BLOCKS_TO_MOVE));
     }
 
     private CreatorPortcullis startCreation()
@@ -137,12 +143,6 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         applySteps(creator, structureName, min.toLocation(locationFactory, world),
             max.toLocation(locationFactory, world), powerblock.toLocation(locationFactory, world));
         return creator;
-    }
-
-    private Object provideInput(Object input)
-    {
-        return delayedCommandInputManager.getInputRequest(player).orElseThrow()
-            .provide(input).toCompletableFuture().join();
     }
 
     @Test
