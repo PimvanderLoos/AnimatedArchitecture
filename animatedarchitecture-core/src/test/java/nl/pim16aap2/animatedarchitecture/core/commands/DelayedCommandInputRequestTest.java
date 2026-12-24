@@ -17,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +59,7 @@ class DelayedCommandInputRequestTest
         final String resultValue = "Result value";
         final var inputRequest = inputRequestFactory.create(
             100,
+            1,
             commandSender,
             commandDefinition,
             input ->
@@ -70,13 +72,60 @@ class DelayedCommandInputRequestTest
             null
         );
 
-        final CompletableFuture<?> first = inputRequest.getCommandOutput();
-        final CompletableFuture<?> second = inputRequest.provide(delayedInput);
+        final var first = inputRequest.getCommandOutput().toCompletableFuture();
+        final var second = inputRequest.provide(delayedInput).toCompletableFuture();
 
         second.join();
 
-        assertThat(first.isDone()).isTrue();
         assertThat(first.join()).isEqualTo(second.join()).isEqualTo(resultValue);
+    }
+
+    @Test
+    @Timeout(3)
+    void provide_shouldReturnBeforeProcessingFinishes()
+        throws Exception
+    {
+        // setup
+        final var processing = new CompletableFuture<String>();
+        final var request = inputRequestFactory.create(
+            2000, 2, commandSender, commandDefinition, input -> processing, null, DelayedInput.class, null);
+        final var input = new DelayedInput(UUID.randomUUID(), "input");
+
+        // execute
+        final var call = CompletableFuture.supplyAsync(() -> request.provide(input));
+        try
+        {
+            // verify
+            final var result = call.get(1, TimeUnit.SECONDS);
+            assertFalse(result.toCompletableFuture().isDone());
+            assertNull(request.provide(input).toCompletableFuture().join());
+            UnitTestUtil.assertThatMessageable(commandSender).sentErrorMessage("commands.base.error.not_waiting");
+            processing.complete("done");
+            assertEquals("done", result.toCompletableFuture().get(1, TimeUnit.SECONDS));
+        }
+        finally
+        {
+            processing.cancel(false);
+        }
+    }
+
+    @Test
+    @Timeout(3)
+    void provide_shouldTimeOutProcessingAfterTheInputWasAccepted()
+    {
+        // setup
+        final var processing = new CompletableFuture<Boolean>();
+        final var request = inputRequestFactory.create(
+            5000, 1, commandSender, commandDefinition, input -> processing, null, DelayedInput.class, null);
+
+        // execute
+        final var response = request.provide(new DelayedInput(UUID.randomUUID(), "input"));
+
+        // verify
+        assertThatThrownBy(() -> response.toCompletableFuture().join()).hasRootCauseInstanceOf(TimeoutException.class);
+        assertTrue(request.success());
+        assertFalse(processing.isDone());
+        processing.complete(true);
     }
 
     @Test
@@ -85,6 +134,7 @@ class DelayedCommandInputRequestTest
         final DelayedInput delayedInput = new DelayedInput(UUID.randomUUID(), "Some string");
         final var inputRequest = inputRequestFactory.create(
             100,
+            1,
             commandSender,
             commandDefinition,
             input -> verifyInput(delayedInput, input),
@@ -94,7 +144,7 @@ class DelayedCommandInputRequestTest
         );
         UnitTestUtil.initMessageable(commandSender);
 
-        final CompletableFuture<?> first = inputRequest.getCommandOutput();
+        final var first = inputRequest.getCommandOutput().toCompletableFuture();
         Assertions.assertThrows(InvalidCommandInputException.class, () -> inputRequest.provide("Invalid!"));
 
         assertFalse(first.isDone());
@@ -105,6 +155,7 @@ class DelayedCommandInputRequestTest
     {
         final var inputRequest = inputRequestFactory.create(
             100,
+            1,
             commandSender,
             commandDefinition,
             input ->
@@ -121,7 +172,8 @@ class DelayedCommandInputRequestTest
 
         final var exception = UnitTestUtil.assertRootCause(
             IllegalArgumentException.class,
-            () -> inputRequest.provide(new DelayedInput(uuid, providedInput)).get(1, TimeUnit.SECONDS)
+            () -> inputRequest.provide(new DelayedInput(uuid, providedInput))
+                .toCompletableFuture().get(1, TimeUnit.SECONDS)
         );
 
         assertEquals(String.format("DelayedInput[uuid=%s, string=%s]", uuid, providedInput), exception.getMessage());

@@ -139,7 +139,7 @@ class PowerBlockRelocatorTest
         when(location.getWorld()).thenReturn(world);
         when(location.getPosition()).thenReturn(new Vector3Di(0, 0, 0));
 
-        assertTrue(relocator.handleInput(location).join());
+        assertTrue(relocator.handleInput(location).toCompletableFuture().join());
 
         Mockito.verify(structure).syncData();
     }
@@ -153,7 +153,7 @@ class PowerBlockRelocatorTest
         when(location.getWorld()).thenReturn(world);
         when(location.getPosition()).thenReturn(currentPowerBlockLoc);
 
-        assertTrue(relocator.handleInput(location).join());
+        assertTrue(relocator.handleInput(location).toCompletableFuture().join());
 
         Mockito.verify(structure, Mockito.never()).syncData();
     }

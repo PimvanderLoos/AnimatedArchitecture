@@ -115,6 +115,8 @@ public class CreatorTestsUtil
     @Mock
     protected CommandFactory commandFactory;
 
+    protected SetOpenDirectionDelayed setOpenDirectionDelayed;
+
     @Mock
     protected IExecutor executor;
 
@@ -248,7 +250,7 @@ public class CreatorTestsUtil
         final var setOpenStatusDelayed = new SetOpenStatusDelayed(commandContext, assistedFactory.getFactory());
         when(commandFactory.getSetOpenStatusDelayed()).thenReturn(setOpenStatusDelayed);
 
-        final var setOpenDirectionDelayed = new SetOpenDirectionDelayed(commandContext, assistedFactory.getFactory());
+        setOpenDirectionDelayed = new SetOpenDirectionDelayed(commandContext, assistedFactory.getFactory());
         when(commandFactory.getSetOpenDirectionDelayed()).thenReturn(setOpenDirectionDelayed);
 
         final var setBlocksToMoveDelayed = new SetBlocksToMoveDelayed(commandContext, assistedFactory.getFactory());
@@ -294,6 +296,18 @@ public class CreatorTestsUtil
             .build();
     }
 
+    /**
+     * Answers the player's current delayed prompt and waits for the command result.
+     *
+     * @param input The answer to submit.
+     * @return The result of processing the answer.
+     */
+    protected Object provideInput(Object input)
+    {
+        return delayedCommandInputManager.getInputRequest(player).orElseThrow()
+            .provide(input).toCompletableFuture().join();
+    }
+
     public void applySteps(Creator creator, Object... input)
     {
         for (int idx = 0; idx < input.length; ++idx)
@@ -303,7 +317,7 @@ public class CreatorTestsUtil
             assertNotNull(stepName);
 
             assertTrue(
-                creator.handleInput(obj).join(),
+                creator.handleInput(obj).toCompletableFuture().join(),
                 String.format("IDX: %d, Input: %s, Step: %s", idx, obj, stepName)
             );
         }

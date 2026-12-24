@@ -22,9 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
@@ -91,12 +89,12 @@ class AddOwnerDelayedTest
         final AddOwnerDelayed addOwnerDelayed = new AddOwnerDelayed(context, inputRequestFactory);
         UnitTestUtil.initMessageable(commandSender);
 
-        final CompletableFuture<?> result0 = addOwnerDelayed.runDelayed(commandSender, structureRetriever);
+        final var result0 = addOwnerDelayed.runDelayed(commandSender, structureRetriever);
         final AddOwnerDelayed.DelayedInput input = new AddOwnerDelayed.DelayedInput(targetPlayer);
-        final CompletableFuture<?> result1 = addOwnerDelayed.provideDelayedInput(commandSender, input);
+        final var result1 = addOwnerDelayed.provideDelayedInput(commandSender, input);
 
-        assertDoesNotThrow(() -> result0.get(1, TimeUnit.SECONDS));
-        assertDoesNotThrow(() -> result1.get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(result0);
+        CommandTestingUtil.assertCompletes(result1);
 
         verify(commandFactory, times(1))
             .newAddOwner(commandSender, structureRetriever, input.targetPlayer(), PermissionLevel.USER);

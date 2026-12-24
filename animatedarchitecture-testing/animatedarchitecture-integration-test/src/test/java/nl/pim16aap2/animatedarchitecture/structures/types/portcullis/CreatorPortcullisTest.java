@@ -1,19 +1,25 @@
 package nl.pim16aap2.animatedarchitecture.structures.types.portcullis;
 
+import nl.pim16aap2.animatedarchitecture.core.UnitTestUtil;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureType;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.portcullis.CreatorPortcullis;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.portcullis.StructureTypePortcullis;
+import nl.pim16aap2.animatedarchitecture.core.text.ITextComponentFactory;
+import nl.pim16aap2.animatedarchitecture.core.text.Text;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.creator.CreatorTestsUtil;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.Locale;
 import java.util.OptionalInt;
+import java.util.ResourceBundle;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
 
@@ -59,6 +65,106 @@ class CreatorPortcullisTest extends CreatorTestsUtil
             true,
             true
         );
+    }
+
+    @Test
+    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming()
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var messages = ResourceBundle.getBundle("Core", Locale.ROOT);
+        final var localizer = Mockito.spy(UnitTestUtil.initPersonalizedLocalizer());
+        Mockito.doReturn(messages.getString("creator.base.give_name")).when(localizer)
+            .getMessage("creator.base.give_name");
+        Mockito.doReturn(localizer).when(player).getPersonalizedLocalizer();
+        Mockito.doAnswer(ignored -> new Text(ITextComponentFactory.SimpleTextComponentFactory.INSTANCE, localizer))
+            .when(player).newText();
+
+        // execute
+        final var creator = new CreatorPortcullis(context, player, null);
+
+        // verify
+        Assertions.assertTrue(creator.getCurrentStepMessage().toString().contains("/doors SetName <name>"));
+    }
+
+    @Test
+    void getCurrentStepMessage_shouldUseConfiguredCommandForReviewEdits()
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var creator = startCreation();
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(true, provideInput(MovementDirection.UP));
+        Assertions.assertEquals(true, provideInput(5));
+        final ITextComponentFactory components = Mockito.mock();
+        Mockito.doAnswer(ignored -> new Text(components, UnitTestUtil.initPersonalizedLocalizer()))
+            .when(player).newText();
+
+        // execute
+        creator.getCurrentStepMessage();
+
+        // verify
+        Mockito.verify(components).newClickableTextComponent(
+            Mockito.any(), Mockito.eq("/doors UpdateCreator SET_BLOCKS_TO_MOVE"), Mockito.any());
+    }
+
+    @Test
+    void provideInput_shouldAllowRetryAndReviewBeforePayment()
+    {
+        // setup
+        final var creator = startCreation();
+        setEconomyEnabled(true);
+        setEconomyPrice(12.34);
+        setBuyStructure(true);
+        Mockito.when(config.maxBlocksToMove()).thenReturn(OptionalInt.of(10));
+
+        // execute
+        Assertions.assertEquals("SET_OPEN_STATUS", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertFalse(creator.confirm(null).toCompletableFuture().join());
+        setOpenDirectionDelayed.provideDelayedInput(player, MovementDirection.UP).toCompletableFuture().join();
+        assertThatMessageable(player).sentErrorMessage("commands.base.error.not_waiting");
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals("SET_OPEN_DIRECTION", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertEquals(false, provideInput(MovementDirection.EAST));
+        Assertions.assertEquals(true, provideInput(MovementDirection.UP));
+        Assertions.assertEquals("SET_BLOCKS_TO_MOVE", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertEquals(false, provideInput(11));
+        Assertions.assertEquals(false, provideInput(0));
+        Assertions.assertEquals(true, provideInput(5));
+
+        // verify
+        Assertions.assertEquals("REVIEW_RESULT", creator.getCurrentStep().orElseThrow().getName());
+        Mockito.doAnswer(ignored -> new Text(
+            ITextComponentFactory.SimpleTextComponentFactory.INSTANCE, UnitTestUtil.initPersonalizedLocalizer()))
+            .when(player).newText();
+        Assertions.assertTrue(creator.getCurrentStepMessage().toString().contains("creator.base.property.open_status"));
+        Assertions.assertFalse(creator.update("COMPLETE_CREATION_PROCESS", null).toCompletableFuture().join());
+        Assertions.assertTrue(creator.update("SET_BLOCKS_TO_MOVE", null).toCompletableFuture().join());
+        Assertions.assertEquals("SET_BLOCKS_TO_MOVE", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertEquals(true, provideInput(7));
+        Assertions.assertEquals("REVIEW_RESULT", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertTrue(creator.confirm("REVIEW_RESULT").toCompletableFuture().join());
+        Assertions.assertFalse(creator.confirm("REVIEW_RESULT").toCompletableFuture().join());
+        Assertions.assertFalse(creator.update("SET_NAME", null).toCompletableFuture().join());
+        Assertions.assertEquals("CONFIRM_STRUCTURE_PRICE", creator.getCurrentStep().orElseThrow().getName());
+        Mockito.verify(economyManager, Mockito.never())
+            .buyStructure(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt());
+        Mockito.verifyNoInteractions(databaseManager);
+
+        Assertions.assertTrue(creator.confirm("CONFIRM_STRUCTURE_PRICE").toCompletableFuture().join());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(economyManager).buyStructure(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt());
+        final var inserted = ArgumentCaptor.forClass(Structure.class);
+        Mockito.verify(databaseManager).addStructure(inserted.capture(), Mockito.eq(player));
+        Assertions.assertEquals(7, inserted.getValue().getRequiredPropertyValue(Property.BLOCKS_TO_MOVE));
+    }
+
+    private CreatorPortcullis startCreation()
+    {
+        final var creator = new CreatorPortcullis(context, player, null);
+        applySteps(creator, structureName, min.toLocation(locationFactory, world),
+            max.toLocation(locationFactory, world), powerblock.toLocation(locationFactory, world));
+        return creator;
     }
 
     @Test

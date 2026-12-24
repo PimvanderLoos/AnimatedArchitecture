@@ -8,7 +8,7 @@ import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetr
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Delayed version of {@link AddOwner}.
@@ -35,7 +35,7 @@ public class AddOwnerDelayed extends DelayedCommand<AddOwnerDelayed.DelayedInput
     }
 
     @Override
-    protected CompletableFuture<?> delayedInputExecutor(
+    protected CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         DelayedInput delayedInput)
