@@ -251,7 +251,10 @@ public abstract class Creator extends ToolUser
             .propertyValueSupplier(this::getName)
             .updatable(true)
             .textSupplier(text -> text.append(
-                localizer.getMessage("creator.base.give_name"), TextType.SUCCESS, getStructureArg()));
+                localizer.getMessage("creator.base.give_name"),
+                TextType.SUCCESS,
+                getStructureArg(),
+                arg -> arg.highlight(player.formatCommand(config.primaryCommandName(), "SetName"))));
 
         factoryProvideFirstPos = stepFactory
             .stepName(localizer, "SET_FIRST_POS")

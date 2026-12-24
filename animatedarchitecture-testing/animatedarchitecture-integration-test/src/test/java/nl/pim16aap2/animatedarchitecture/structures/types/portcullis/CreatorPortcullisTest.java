@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.Locale;
 import java.util.OptionalInt;
+import java.util.ResourceBundle;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
 
@@ -63,6 +65,26 @@ class CreatorPortcullisTest extends CreatorTestsUtil
             true,
             true
         );
+    }
+
+    @Test
+    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming()
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var messages = ResourceBundle.getBundle("Core", Locale.ROOT);
+        final var localizer = Mockito.spy(UnitTestUtil.initPersonalizedLocalizer());
+        Mockito.doReturn(messages.getString("creator.base.give_name")).when(localizer)
+            .getMessage("creator.base.give_name");
+        Mockito.doReturn(localizer).when(player).getPersonalizedLocalizer();
+        Mockito.doAnswer(ignored -> new Text(ITextComponentFactory.SimpleTextComponentFactory.INSTANCE, localizer))
+            .when(player).newText();
+
+        // execute
+        final var creator = new CreatorPortcullis(context, player, null);
+
+        // verify
+        Assertions.assertTrue(creator.getCurrentStepMessage().toString().contains("/doors SetName <name>"));
     }
 
     @Test
