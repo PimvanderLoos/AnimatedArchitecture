@@ -19,9 +19,7 @@ import org.mockito.quality.Strictness;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Timeout(1)
@@ -71,14 +69,14 @@ class InspectPowerBlockTest
     void testServer()
     {
         final IServer server = mock(IServer.class, Answers.CALLS_REAL_METHODS);
-        assertDoesNotThrow(() -> factory.newInspectPowerBlock(server).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newInspectPowerBlock(server).run());
         verify(toolUserManager, Mockito.never()).startToolUser(any(), anyInt());
     }
 
     @Test
     void testExecution()
     {
-        assertDoesNotThrow(() -> factory.newInspectPowerBlock(commandSender).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newInspectPowerBlock(commandSender).run());
         verify(toolUserManager).startToolUser(any(), anyInt());
     }
 }

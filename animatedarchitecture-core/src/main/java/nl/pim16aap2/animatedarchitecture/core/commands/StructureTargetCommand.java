@@ -10,6 +10,7 @@ import lombok.Setter;
 import lombok.ToString;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IMessageable;
+import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.NoAccessToStructureCommandException;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.RequiredPropertiesMissingForCommandException;
@@ -20,6 +21,7 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureAttribute;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetrieverFactory;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +30,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -95,19 +98,30 @@ public abstract class StructureTargetCommand extends BaseCommand
         this(commandSender, executor, structureRetriever, structureAttribute, false, null);
     }
 
+    static int timeoutSeconds(ICommandSender sender, StructureRetriever retriever)
+    {
+        return Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS +
+            (sender instanceof IPlayer ? retriever.getSelectionTimeoutSeconds() : 0);
+    }
+
+    @Override
+    final int getDefaultTimeoutSeconds()
+    {
+        return timeoutSeconds(getCommandSender(), structureRetriever);
+    }
+
     @Override
     protected final CompletableFuture<?> executeCommand(PermissionsStatus permissions)
     {
         return getStructure(getStructureRetriever(), getStructureAttribute().getPermissionLevel())
-            .thenApply(structure ->
+            .thenCompose(structure ->
             {
                 setRetrieverResult(structure);
-                return structure;
-            })
-            .thenAcceptAsync(
-                structure -> processStructureResult(structure, permissions),
-                executor.getVirtualExecutor()
-            );
+                return CompletableFuture.completedFuture(structure)
+                    .thenComposeAsync(
+                        target -> processStructureResult(target, permissions), executor.getVirtualExecutor())
+                    .orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            });
     }
 
     /**
@@ -118,11 +132,13 @@ public abstract class StructureTargetCommand extends BaseCommand
      * @param structure
      *     The structure to send the updated info of.
      */
-    protected void sendUpdatedInfo(Structure structure)
+    protected CompletionStage<?> sendUpdatedInfo(Structure structure)
     {
-        if (sendUpdatedInfo)
-            Util.requireNonNull(commandFactory, "CommandFactor")
-                .newInfo(getCommandSender(), StructureRetrieverFactory.ofStructure(structure)).run().join();
+        if (!sendUpdatedInfo)
+            return CompletableFuture.completedStage(null);
+
+        return Util.requireNonNull(commandFactory, "CommandFactory")
+            .newInfo(getCommandSender(), StructureRetrieverFactory.ofStructure(structure)).run();
     }
 
     /**
@@ -192,7 +208,7 @@ public abstract class StructureTargetCommand extends BaseCommand
      * @param permissions
      *     Whether the ICommandSender has user and/or admin permissions.
      */
-    private void processStructureResult(Structure structure, PermissionsStatus permissions)
+    private CompletionStage<?> processStructureResult(Structure structure, PermissionsStatus permissions)
     {
         checkIsAllowed(structure, permissions);
 
@@ -200,16 +216,24 @@ public abstract class StructureTargetCommand extends BaseCommand
 
         try
         {
-            performAction(structure).get(5, TimeUnit.MINUTES);
+            return performAction(structure).exceptionally(ex ->
+            {
+                throw actionFailure(structure, ex);
+            });
         }
         catch (Exception e)
         {
-            throw new CommandExecutionException(
-                false,
-                "Failed to perform command " + this + " for structure " + structure,
-                e
-            );
+            throw actionFailure(structure, e);
         }
+    }
+
+    private CommandExecutionException actionFailure(Structure structure, Throwable cause)
+    {
+        return new CommandExecutionException(
+            false,
+            "Failed to perform command " + this + " for structure " + structure,
+            cause
+        );
     }
 
     /**

@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -18,7 +19,7 @@ import java.util.function.Supplier;
  * To use these extensions, you need to annotate the class in which you want to use them with
  * {@code @ExtensionMethod(CompletableFutureExtensions.class)}.
  * <p>
- * For example, if you want to use the {@link #withExceptionContext(CompletableFuture, Supplier)} method in a class
+ * For example, if you want to use the {@link #withExceptionContext(CompletionStage, Supplier)} method in a class
  * called {@code MyClass} to add context to exceptions thrown by a future, you would do the following:
  * <pre>{@code
  * @ExtensionMethod(CompletableFutureExtensions.class)
@@ -60,7 +61,7 @@ public final class CompletableFutureExtensions
      */
     @SuppressWarnings("FutureReturnValueIgnored")
     public static <T> CompletableFuture<T> withExceptionContext(
-        CompletableFuture<T> future,
+        CompletionStage<T> future,
         Supplier<String> context)
     {
         final CompletableFuture<T> ret = new CompletableFuture<>();
@@ -81,10 +82,10 @@ public final class CompletableFutureExtensions
     }
 
     /**
-     * Shortcut for {@link #withExceptionContext(CompletableFuture, Supplier)} that formats the context using the
+     * Shortcut for {@link #withExceptionContext(CompletionStage, Supplier)} that formats the context using the
      * provided format string and arguments.
      * <p>
-     * Beware of the same caveats as mentioned in {@link #withExceptionContext(CompletableFuture, Supplier)}.
+     * Beware of the same caveats as mentioned in {@link #withExceptionContext(CompletionStage, Supplier)}.
      *
      * @param future
      *     The original future.
@@ -99,7 +100,7 @@ public final class CompletableFutureExtensions
      */
     @FormatMethod
     public static <T> CompletableFuture<T> withExceptionContext(
-        CompletableFuture<T> future,
+        CompletionStage<T> future,
         @FormatString String contextFormat,
         @Nullable Object @Nullable ... args)
     {
@@ -159,7 +160,7 @@ public final class CompletableFutureExtensions
      *     The function to call with any exception that occurs in the future.
      */
     @SuppressWarnings("FutureReturnValueIgnored")
-    public static void handleExceptional(CompletableFuture<?> future, Consumer<Throwable> handler)
+    public static void handleExceptional(CompletionStage<?> future, Consumer<Throwable> handler)
     {
         future.whenComplete((result, throwable) ->
         {
@@ -173,7 +174,7 @@ public final class CompletableFutureExtensions
      * Attaches a handler to the provided future that logs any exceptions using the default logger.
      * <p>
      * This is a convenience method that logs exceptions at WARNING level with the message "Exception occurred in
-     * CompletableFuture!". For custom (logging) behavior, use {@link #handleExceptional(CompletableFuture, Consumer)}
+     * CompletableFuture!". For custom (logging) behavior, use {@link #handleExceptional(CompletionStage, Consumer)}
      * instead.
      * <p>
      * This method is intended to be used as a terminal operation in a chain of future operations.
@@ -187,7 +188,7 @@ public final class CompletableFutureExtensions
      * @param future
      *     The future to monitor for exceptions.
      */
-    public static void logExceptions(CompletableFuture<?> future)
+    public static void logExceptions(CompletionStage<?> future)
     {
         handleExceptional(
             future,

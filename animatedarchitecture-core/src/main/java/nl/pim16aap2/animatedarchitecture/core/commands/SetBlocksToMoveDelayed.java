@@ -7,7 +7,7 @@ import lombok.experimental.ExtensionMethod;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Delayed version of {@link SetBlocksToMove}.
@@ -36,7 +36,7 @@ public class SetBlocksToMoveDelayed extends DelayedCommand<Integer>
     }
 
     @Override
-    protected CompletableFuture<?> delayedInputExecutor(
+    protected CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         Integer distance)

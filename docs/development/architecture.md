@@ -14,6 +14,16 @@ and [LocalizationManagerIntegrationTest][].
 For missing input, follow the [delayed command example](../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/commands/package-info.java).
 For a multi-step creation flow, start at [CreatorBigDoor][] and follow [ToolUserManager][].
 
+Return or compose the `CompletionStage` from a command. `run()` handles failures for the sender.
+Use `runWithRawResult()` when the caller handles failures. On these stages, cancelling or timing out
+the result of `toCompletableFuture()` only affects the caller's copy. Plugins compiled against the
+previous `CompletableFuture` signatures need to be recompiled.
+
+Delayed command prompts allow 60 seconds per answer. The 10-second processing timeout starts once
+the player answers. Commands that may need a structure choice reserve the configured selection time
+(20 seconds by default). A creator has 15 minutes overall. When a step rejects an answer, it prepares
+the same prompt again. Review and purchase buttons identify the step they confirm.
+
 ## Structures and animation
 
 | Task | Start here |

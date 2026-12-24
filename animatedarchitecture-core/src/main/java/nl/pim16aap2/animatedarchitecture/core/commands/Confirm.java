@@ -7,8 +7,11 @@ import lombok.ToString;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
+import nl.pim16aap2.animatedarchitecture.core.tooluser.creator.Creator;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Represents the confirm command, which is used to confirm actions AnimatedArchitecture is waiting on.
@@ -21,15 +24,18 @@ public class Confirm extends BaseCommand
 {
     @ToString.Exclude
     private final ToolUserManager toolUserManager;
+    private final @Nullable String stepName;
 
     @AssistedInject
     Confirm(
         @Assisted ICommandSender commandSender,
+        @Assisted @Nullable String stepName,
         IExecutor executor,
         ToolUserManager toolUserManager)
     {
         super(commandSender, executor);
         this.toolUserManager = toolUserManager;
+        this.stepName = stepName;
     }
 
     @Override
@@ -45,11 +51,11 @@ public class Confirm extends BaseCommand
     }
 
     @Override
-    protected CompletableFuture<?> executeCommand(PermissionsStatus permissions)
+    protected CompletionStage<?> executeCommand(PermissionsStatus permissions)
     {
-        final var toolUser = toolUserManager.getToolUser(((IPlayer) getCommandSender()).getUUID());
-        if (toolUser.isPresent())
-            return toolUser.get().handleInput(true);
+        final var toolUser = toolUserManager.getToolUser((IPlayer) getCommandSender()).orElse(null);
+        if (toolUser instanceof Creator creator)
+            return creator.confirm(stepName);
 
         getCommandSender().sendError("commands.confirm.error.no_confirmation_request");
 
@@ -67,9 +73,21 @@ public class Confirm extends BaseCommand
          *
          * @param commandSender
          *     The {@link ICommandSender} for which to confirm any active processes.
-         * @return See {@link BaseCommand#run()}.
+         * @return The command for confirming the current prompt.
+         */
+        default Confirm newConfirm(ICommandSender commandSender)
+        {
+            return newConfirm(commandSender, null);
+        }
+
+        /**
+         * Creates a confirmation for a particular prompt. A null step name confirms the current prompt.
+         *
+         * @param commandSender The player who received the prompt.
+         * @param stepName The step named by the prompt, or null for a typed confirmation.
+         * @return The confirmation command.
          */
         @SuppressWarnings("NullableProblems")
-        Confirm newConfirm(ICommandSender commandSender);
+        Confirm newConfirm(ICommandSender commandSender, @Nullable String stepName);
     }
 }
