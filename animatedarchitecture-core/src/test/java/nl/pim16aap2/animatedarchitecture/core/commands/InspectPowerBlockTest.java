@@ -5,6 +5,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.PowerBlockInspector;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -18,6 +19,7 @@ import org.mockito.quality.Strictness;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
 import static org.mockito.Mockito.*;
@@ -27,6 +29,8 @@ import static org.mockito.Mockito.*;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class InspectPowerBlockTest
 {
+    private final CompletableFuture<Void> initialization = new CompletableFuture<>();
+
     @Mock(answer = Answers.CALLS_REAL_METHODS)
     private IPlayer commandSender;
 
@@ -54,6 +58,9 @@ class InspectPowerBlockTest
         when(toolUserManager.getToolUser(uuid)).thenReturn(Optional.of(toolUser));
 
         final PowerBlockInspector.IFactory inspectPowerBlockFactory = mock(PowerBlockInspector.IFactory.class);
+        final PowerBlockInspector inspector = mock();
+        when(inspectPowerBlockFactory.create(any(), anyBoolean())).thenReturn(inspector);
+        when(inspector.getInitialization()).thenReturn(initialization.minimalCompletionStage());
 
         when(factory
             .newInspectPowerBlock(any(ICommandSender.class)))
@@ -76,7 +83,19 @@ class InspectPowerBlockTest
     @Test
     void testExecution()
     {
+        initialization.complete(null);
         CommandTestingUtil.assertCompletes(factory.newInspectPowerBlock(commandSender).run());
         verify(toolUserManager).startToolUser(any(), anyInt());
+    }
+
+    @Test
+    void executeCommand_shouldWaitForToolDelivery()
+    {
+        final var command = factory.newInspectPowerBlock(commandSender);
+        final var result = command.executeCommand(new PermissionsStatus(true, false));
+
+        Assertions.assertFalse(result.isDone());
+        initialization.complete(null);
+        CommandTestingUtil.assertCompletes(result);
     }
 }

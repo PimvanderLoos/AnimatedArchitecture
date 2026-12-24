@@ -68,11 +68,10 @@ public class NewStructure extends BaseCommand
     @Override
     protected CompletableFuture<?> executeCommand(PermissionsStatus permissions)
     {
-        toolUserManager.startToolUser(
-            structureType.getCreator(creatorContextProvider.get(), (IPlayer) getCommandSender(), structureName),
-            Constants.STRUCTURE_CREATOR_TIME_LIMIT
-        );
-        return CompletableFuture.completedFuture(null);
+        final var toolUser = structureType.getCreator(
+            creatorContextProvider.get(), (IPlayer) getCommandSender(), structureName);
+        toolUserManager.startToolUser(toolUser, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
+        return toolUser.getInitialization().toCompletableFuture();
     }
 
     private PermissionsStatus hasPermission(PermissionsStatus basePermissions)

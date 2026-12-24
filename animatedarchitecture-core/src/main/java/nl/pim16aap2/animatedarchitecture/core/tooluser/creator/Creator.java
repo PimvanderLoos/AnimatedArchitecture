@@ -36,7 +36,6 @@ import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.AsyncStepExe
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorBoolean;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorLocation;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorOpenDirection;
-import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorString;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorVoid;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
@@ -246,7 +245,7 @@ public abstract class Creator extends ToolUser
 
         factoryProvideName = stepFactory
             .stepName(localizer, "SET_NAME")
-            .stepExecutor(new StepExecutorString(this::completeNamingStep))
+            .stepExecutor(new AsyncStepExecutor<>(String.class, this::completeNamingStep))
             .propertyName(localizer.getMessage("creator.base.property.name"))
             .propertyValueSupplier(this::getName)
             .updatable(true)
@@ -333,12 +332,14 @@ public abstract class Creator extends ToolUser
     }
 
     @Override
-    protected synchronized void init()
+    protected synchronized CompletableFuture<Void> prepareSession()
     {
-        super.init();
+        if (name == null)
+            return prepareCurrentStep().thenApply(ignored -> null);
 
-        if (name == null || !handleInput(name).toCompletableFuture().join())
-            runWithLock(this::prepareCurrentStep).join();
+        return handleInputWithLock(name)
+            .thenCompose(accepted -> accepted || !isActive() ?
+                CompletableFuture.completedFuture(null) : prepareCurrentStep().thenApply(ignored -> null));
     }
 
     /**
@@ -590,45 +591,18 @@ public abstract class Creator extends ToolUser
      */
     protected synchronized boolean completeCreationProcess()
     {
-        removeTool();
         if (super.isActive())
             insertStructure(constructStructure());
         structureActivityManager.stopAnimators(this.structureID.getId());
         return true;
     }
 
-    private synchronized void giveTool0()
-    {
-        if (!super.setPlayerHasTool(true))
-            giveTool();
-    }
-
     /**
-     * Adds the AnimatedArchitecture tool from the player's inventory.
+     * Selects the instructions displayed on this creator's tool.
      *
-     * @param nameKey
-     *     The localization key of the name of the tool.
-     * @param loreKey
-     *     The localization key of the lore of the tool.
+     * @return The localization key of the tool lore.
      */
-    protected final void giveTool(String nameKey, String loreKey)
-    {
-        super.giveTool(
-            nameKey,
-            loreKey,
-            getPlayer().newText().append(
-                localizer.getMessage("creator.base.received_tool"),
-                TextType.INFO,
-                getStructureArg())
-        );
-    }
-
-    /**
-     * Method used to give the AnimatedArchitecture tool to the user.
-     * <p>
-     * Overriding methods may call {@link #giveTool(String, String, Text)}.
-     */
-    protected abstract void giveTool();
+    protected abstract String getToolLoreKey();
 
     /**
      * Completes the naming step for this {@link Creator}. This means that it'll set the name, go to the next step, and
@@ -641,7 +615,7 @@ public abstract class Creator extends ToolUser
      *     The desired name of the structure.
      * @return True if the naming step was finished successfully.
      */
-    protected synchronized boolean completeNamingStep(String str)
+    protected synchronized CompletableFuture<Boolean> completeNamingStep(String str)
     {
         if (!StringUtil.isValidStructureName(str))
         {
@@ -651,12 +625,17 @@ public abstract class Creator extends ToolUser
                 arg -> arg.highlight(str),
                 arg -> arg.localizedHighlight(getStructureType())
             );
-            return false;
+            return CompletableFuture.completedFuture(false);
         }
 
         name = str;
-        giveTool0();
-        return true;
+        if (playerHasTool())
+            return CompletableFuture.completedFuture(true);
+
+        return giveTool("tool_user.base.stick_name", getToolLoreKey(),
+            getPlayer().newText().append(
+                localizer.getMessage("creator.base.received_tool"), TextType.INFO, getStructureArg()))
+            .thenApply(ignored -> isActive());
     }
 
     /**

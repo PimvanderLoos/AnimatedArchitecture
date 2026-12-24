@@ -20,6 +20,9 @@ import org.mockito.Mockito;
 import java.util.Locale;
 import java.util.OptionalInt;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
 
@@ -65,6 +68,76 @@ class CreatorPortcullisTest extends CreatorTestsUtil
             true,
             true
         );
+    }
+
+    @Test
+    void getInitialization_shouldWaitForToolBeforeAdvancingPastName()
+        throws Exception
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+
+        // execute
+        final var creator = new CreatorPortcullis(context, player, structureName);
+        final var ready = creator.getInitialization().toCompletableFuture();
+
+        // verify
+        Assertions.assertFalse(ready.isDone());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertEquals("SET_NAME", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertFalse(creator.tryHandleInput("another").toCompletableFuture().join());
+        delivery.complete(null);
+        ready.get(1, TimeUnit.SECONDS);
+        Assertions.assertTrue(creator.playerHasTool());
+        Assertions.assertEquals("SET_FIRST_POS", creator.getCurrentStep().orElseThrow().getName());
+        Mockito.verify(animatedArchitectureToolUtil).giveToPlayer(
+            creator, "tool_user.base.stick_name", "creator.portcullis.stick_lore");
+    }
+
+    @Test
+    void abort_shouldIgnoreLateDeliveryAndRemoveOnlyOnce()
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, null);
+        final var naming = creator.tryHandleInput(structureName);
+
+        // execute
+        creator.abort();
+        delivery.complete(null);
+        creator.abort();
+
+        // verify
+        Assertions.assertFalse(naming.toCompletableFuture().join());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(animatedArchitectureToolUtil).removeTool(creator);
+    }
+
+    @Test
+    void getInitialization_shouldAbortWhenDeliveryFails()
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, structureName);
+
+        // execute
+        delivery.completeExceptionally(new IllegalStateException("Inventory full"));
+
+        // verify
+        Assertions.assertThrows(CompletionException.class,
+            () -> creator.getInitialization().toCompletableFuture().join());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(toolUserManager).abortToolUser(creator);
+    }
+
+    private CompletableFuture<Void> delayToolDelivery()
+    {
+        final var delivery = new CompletableFuture<Void>();
+        Mockito.when(animatedArchitectureToolUtil.giveToPlayer(Mockito.any(), Mockito.anyString(), Mockito.anyString()))
+            .thenReturn(delivery.minimalCompletionStage());
+        return delivery;
     }
 
     @Test

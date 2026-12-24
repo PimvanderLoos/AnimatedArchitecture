@@ -176,6 +176,10 @@ public class CreatorTestsUtil
             .canBreakBlocksInCuboid(Mockito.any(), Mockito.any(), Mockito.any()))
             .thenReturn(CompletableFuture.completedFuture(IProtectionHookManager.HookCheckResult.allowed()));
 
+        when(animatedArchitectureToolUtil.giveToPlayer(any(), anyString(), anyString()))
+            .thenReturn(CompletableFuture.completedStage(null));
+        when(animatedArchitectureToolUtil.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
+
         context = new ToolUser.Context(
             structureBuilder,
             toolUserManager,

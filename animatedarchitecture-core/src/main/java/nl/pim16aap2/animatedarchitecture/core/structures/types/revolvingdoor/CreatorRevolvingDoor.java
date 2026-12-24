@@ -63,8 +63,8 @@ public class CreatorRevolvingDoor extends CreatorBigDoor
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.revolving_door.stick_lore");
+        return "creator.revolving_door.stick_lore";
     }
 }

@@ -22,6 +22,7 @@ import org.mockito.quality.Strictness;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
 import static org.mockito.Mockito.*;
@@ -66,7 +67,9 @@ class MovePowerBlockTest
         when(toolUserManager.getToolUser(uuid)).thenReturn(Optional.of(toolUser));
 
         final PowerBlockRelocator.IFactory powerBlockRelocatorFactory = mock(PowerBlockRelocator.IFactory.class);
-        when(powerBlockRelocatorFactory.create(Mockito.any(), any())).thenReturn(mock(PowerBlockRelocator.class));
+        final PowerBlockRelocator relocator = mock();
+        when(powerBlockRelocatorFactory.create(Mockito.any(), any())).thenReturn(relocator);
+        when(relocator.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
 
         when(factory
             .newMovePowerBlock(any(ICommandSender.class), any(StructureRetriever.class)))

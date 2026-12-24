@@ -14,6 +14,13 @@ and [LocalizationManagerIntegrationTest][].
 For missing input, follow the [delayed command example](../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/commands/package-info.java).
 For a multi-step creation flow, start at [CreatorBigDoor][] and follow [ToolUserManager][].
 
+Tool sessions register before `prepareSession()` runs. Commands wait for `getInitialization()`
+to finish the first prompt or tool delivery. Custom creators supply `getToolLoreKey()` and let the
+shared naming step deliver the tool. When migrating a tool utility, pass the owning `ToolUser` to
+`giveToPlayer` and `removeTool` and return a `CompletionStage<Void>` for the inventory change.
+Spigot runs both operations on the main thread. The final step waits for removal. Aborting deactivates
+the session immediately and schedules removal by session ID so a replacement keeps its tool.
+
 Return or compose the `CompletionStage` from a command. `run()` handles failures for the sender.
 Use `runWithRawResult()` when the caller handles failures. On these stages, cancelling or timing out
 the result of `toCompletableFuture()` only affects the caller's copy. Plugins compiled against the

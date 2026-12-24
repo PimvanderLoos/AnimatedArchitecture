@@ -79,6 +79,9 @@ public class ToolUserTest
             CALLS_REAL_METHODS
         ).getFactory();
 
+        final IAnimatedArchitectureToolUtil tools = mock();
+        lenient().when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
+
         context = new ToolUser.Context(
             mock(StructureBuilder.class),
             toolUserManager,
@@ -86,7 +89,7 @@ public class ToolUserTest
             mock(LimitsManager.class),
             mock(IEconomyManager.class),
             mock(IProtectionHookManager.class),
-            mock(IAnimatedArchitectureToolUtil.class),
+            tools,
             mock(StructureAnimationRequestBuilder.class),
             mock(StructureActivityManager.class),
             mock(CommandFactory.class),
@@ -133,6 +136,32 @@ public class ToolUserTest
         Assertions.assertEquals(stepCount, values.size());
         for (int idx = 0; idx < stepCount; idx++)
             Assertions.assertEquals(idx, values.get(idx));
+    }
+
+    @Test
+    void tryHandleInput_shouldWaitForRemovalOnTheLastStep()
+        throws InstantiationException
+    {
+        // setup
+        final var toolUser = new TestToolUser(context, player);
+        setProcedure(toolUser, List.of(
+            createStep(personalizedLocalizer, stepFactory, "first", new StepExecutorBoolean(ignored -> true)),
+            createStep(personalizedLocalizer, stepFactory, "last", new StepExecutorBoolean(ignored -> true))));
+        final var removal = new CompletableFuture<Void>();
+        final var tools = context.getAnimatedArchitectureToolUtil();
+        when(tools.removeTool(toolUser)).thenReturn(removal.minimalCompletionStage());
+
+        // execute
+        assertThat(toolUser.tryHandleInput(true).toCompletableFuture()).isCompletedWithValue(true);
+        final var result = toolUser.tryHandleInput(true).toCompletableFuture();
+        toolUser.abort();
+
+        // verify
+        assertThat(toolUser.isActive()).isFalse();
+        assertThat(result).isNotDone();
+        verify(tools).removeTool(toolUser);
+        removal.complete(null);
+        assertThat(result).isCompletedWithValue(true);
     }
 
     @Test

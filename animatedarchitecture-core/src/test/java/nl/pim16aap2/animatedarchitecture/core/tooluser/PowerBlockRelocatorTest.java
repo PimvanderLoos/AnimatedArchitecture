@@ -72,6 +72,10 @@ class PowerBlockRelocatorTest
 
         final ToolUser.Context context = mock(ToolUser.Context.class, Answers.RETURNS_MOCKS);
         when(context.getProtectionHookManager()).thenReturn(hookManager);
+        final var tools = context.getAnimatedArchitectureToolUtil();
+        when(context.getAnimatedArchitectureToolUtil()).thenReturn(tools);
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
 
         final var assistedStepFactory =
             new AssistedFactoryMocker<>(Step.Factory.class, Step.Factory.IFactory.class).getFactory();
