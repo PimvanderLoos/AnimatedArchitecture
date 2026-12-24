@@ -23,12 +23,22 @@ Check [IExecutor][] for the thread on which work must run. Follow the returned f
 the caller can observe completion. For example, [Animator][] finishes block changes on the main thread,
 while persistence continues asynchronously.
 
-When using [CompletableFutureExtensions][], capture values needed for diagnostics before they change.
-The supplier passed to `withExceptionContext` runs when the future fails.
+Prefer [CompletableFutureExtensions][] for asynchronous failure handling. Annotate the containing
+class with Lombok's `@ExtensionMethod(CompletableFutureExtensions.class)` to call these methods
+on a `CompletableFuture`.
+
+- Use `withExceptionContext(...)` to tell the caller which operation failed, as in [DatabaseManager][].
+  The supplier runs only on failure, so capture diagnostic values before they change.
+- Use `handleExceptional(...)` at the end of a chain for custom failure handling, as in [Animator][].
+- Use `logExceptions()` when the default warning log is sufficient.
+
+Return or compose the resulting future when the caller needs to observe completion.
+`handleExceptional` and `logExceptions` both return `void`. Avoid logging the same failure at multiple levels.
 
 [CommandFactory]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/commands/CommandFactory.java
 [Structure]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/structures/Structure.java
 [StructureSnapshot]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/structures/StructureSnapshot.java
 [IExecutor]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/api/IExecutor.java
 [Animator]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/animation/Animator.java
+[DatabaseManager]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/managers/DatabaseManager.java
 [CompletableFutureExtensions]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/util/CompletableFutureExtensions.java

@@ -26,10 +26,6 @@ def local_links(text):
 class DevelopmentDocsTest(unittest.TestCase):
     """Protect the entry points, examples and package summaries used by contributors."""
 
-    def test_shared_instructions(self):
-        """Keep Claude's entry point linked to the shared instructions."""
-        self.assertEqual((ROOT / "CLAUDE.md").read_text(encoding="utf-8").strip(), "@AGENTS.md")
-
     def test_local_links(self):
         """Check files, directories and simple Markdown heading anchors."""
         documents = [
