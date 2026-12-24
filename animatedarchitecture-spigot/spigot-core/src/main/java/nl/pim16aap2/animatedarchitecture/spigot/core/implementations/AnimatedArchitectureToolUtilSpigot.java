@@ -7,6 +7,7 @@ import lombok.CustomLog;
 import nl.pim16aap2.animatedarchitecture.core.api.IAnimatedArchitectureToolUtil;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
 import nl.pim16aap2.util.reflection.ReflectionBuilder;
@@ -112,7 +113,10 @@ public class AnimatedArchitectureToolUtilSpigot implements IAnimatedArchitecture
         if (inventory.getItem(heldSlot) == null)
             inventory.setItem(heldSlot, tool);
         else if (!inventory.addItem(tool).isEmpty())
-            throw new IllegalStateException("Cannot give a tool because the inventory is full");
+        {
+            player.sendError("tool_user.base.error.inventory_full");
+            throw new CommandExecutionException(true, "Cannot give a tool because the inventory is full");
+        }
     }
 
     @Override
