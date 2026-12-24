@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -140,12 +142,13 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         return delivery;
     }
 
-    @Test
-    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming()
+    @ParameterizedTest
+    @ValueSource(strings = {"", "es-ES", "sv-SE", "ta-IN"})
+    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming(String languageTag)
     {
         // setup
         Mockito.when(config.primaryCommandName()).thenReturn("doors");
-        final var messages = ResourceBundle.getBundle("Core", Locale.ROOT);
+        final var messages = ResourceBundle.getBundle("Core", Locale.forLanguageTag(languageTag));
         final var localizer = Mockito.spy(UnitTestUtil.initPersonalizedLocalizer());
         Mockito.doReturn(messages.getString("creator.base.give_name")).when(localizer)
             .getMessage("creator.base.give_name");
@@ -157,7 +160,8 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         final var creator = new CreatorPortcullis(context, player, null);
 
         // verify
-        Assertions.assertTrue(creator.getCurrentStepMessage().toString().contains("/doors SetName <name>"));
+        final var prompt = creator.getCurrentStepMessage().toString();
+        Assertions.assertTrue(prompt.contains("/doors SetName <"), prompt);
     }
 
     @Test
