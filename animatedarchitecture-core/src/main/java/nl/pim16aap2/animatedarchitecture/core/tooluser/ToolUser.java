@@ -15,6 +15,8 @@ import nl.pim16aap2.animatedarchitecture.core.api.IProtectionHookManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory;
 import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.localization.PersonalizedLocalizer;
 import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.managers.LimitsManager;
@@ -25,6 +27,7 @@ import nl.pim16aap2.animatedarchitecture.core.text.Text;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
+import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import org.jetbrains.annotations.CheckReturnValue;
 import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
@@ -35,6 +38,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -271,6 +275,16 @@ public abstract class ToolUser
     }
 
     /**
+     * Reports a full inventory and fails delivery. A session with a retry step can override this
+     * method and return normally to keep waiting for input.
+     */
+    protected void onInventoryFull()
+    {
+        player.sendError("tool_user.base.error.inventory_full");
+        throw new CommandExecutionException(true, "No free inventory slot for the tool");
+    }
+
+    /**
      * Adds the tool to the player's inventory and notifies the player after delivery.
      *
      * @param nameKey
@@ -284,25 +298,35 @@ public abstract class ToolUser
     protected final synchronized CompletableFuture<Void> giveTool(String nameKey, String loreKey, Text text)
     {
         if (!active)
-            return CompletableFuture.failedFuture(new IllegalStateException("Tool user is no longer active"));
-        return animatedArchitectureToolUtil.giveToPlayer(this, nameKey, loreKey)
-            .toCompletableFuture().copy()
+            return CompletableFuture.failedFuture(new CommandExecutionException(true, "Tool user is no longer active"));
+        return CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.giveToPlayer(this, nameKey, loreKey))
             .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
-            .thenRun(() ->
+            .<Void>handle((ignored, failure) ->
             {
-                synchronized (this)
-                {
-                    if (!active)
-                        return;
-                    playerHasTool = true;
-                    player.sendMessage(text);
-                }
+                finishToolDelivery(text, failure);
+                return null;
             })
             .whenComplete((ignored, failure) ->
             {
                 if (failure != null)
                     abort();
             });
+    }
+
+    private synchronized void finishToolDelivery(Text text, @Nullable Throwable failure)
+    {
+        if (!active)
+            return;
+        if (failure != null)
+        {
+            if (!(Util.getRootCause(failure) instanceof ToolInventoryFullException))
+                throw new CompletionException(failure);
+            onInventoryFull();
+            return;
+        }
+        playerHasTool = true;
+        player.sendMessage(text);
     }
 
     /**

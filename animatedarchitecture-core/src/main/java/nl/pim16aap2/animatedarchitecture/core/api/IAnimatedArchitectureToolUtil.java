@@ -1,5 +1,6 @@
 package nl.pim16aap2.animatedarchitecture.core.api;
 
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
 import org.jetbrains.annotations.CheckReturnValue;
 
@@ -11,7 +12,9 @@ import java.util.concurrent.CompletionStage;
 public interface IAnimatedArchitectureToolUtil
 {
     /**
-     * Gives the current session its tool on the server thread.
+     * Gives the current session its tool on the server thread. Complete exceptionally with
+     * {@link ToolInventoryFullException} when no inventory slot is available. The session
+     * decides whether the player can retry.
      *
      * @param owner The session requesting the tool.
      * @param nameKey

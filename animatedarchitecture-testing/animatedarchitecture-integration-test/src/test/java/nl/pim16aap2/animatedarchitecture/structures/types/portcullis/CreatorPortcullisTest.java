@@ -1,6 +1,7 @@
 package nl.pim16aap2.animatedarchitecture.structures.types.portcullis;
 
 import nl.pim16aap2.animatedarchitecture.core.UnitTestUtil;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureType;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
@@ -124,7 +125,7 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         final var creator = new CreatorPortcullis(context, player, structureName);
 
         // execute
-        delivery.completeExceptionally(new IllegalStateException("Inventory full"));
+        delivery.completeExceptionally(new IllegalStateException("Scheduler unavailable"));
 
         // verify
         Assertions.assertThrows(CompletionException.class,
@@ -132,6 +133,37 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         Assertions.assertFalse(creator.playerHasTool());
         Assertions.assertFalse(creator.isActive());
         Mockito.verify(toolUserManager).abortToolUser(creator);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void completeNamingStep_shouldRetryWhenInventoryIsFull(boolean namedAtStart)
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, namedAtStart ? structureName : null);
+        final var pending = namedAtStart ? creator.getInitialization() : creator.tryHandleInput(structureName);
+
+        // execute
+        delivery.completeExceptionally(new ToolInventoryFullException());
+        pending.toCompletableFuture().join();
+
+        // verify
+        Assertions.assertTrue(creator.isActive());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertEquals("SET_NAME", creator.getCurrentStep().orElseThrow().getName());
+        assertThatMessageable(player).sentErrorMessage("creator.base.error.inventory_full")
+            .withArgs("/doors SetName " + structureName);
+        Mockito.verify(toolUserManager, Mockito.never()).abortToolUser(creator);
+
+        final var retryDelivery = delayToolDelivery();
+        final var retry = creator.tryHandleInput(structureName).toCompletableFuture();
+        Assertions.assertFalse(retry.isDone());
+        retryDelivery.complete(null);
+        Assertions.assertTrue(retry.join());
+        Assertions.assertTrue(creator.playerHasTool());
+        Assertions.assertEquals("SET_FIRST_POS", creator.getCurrentStep().orElseThrow().getName());
     }
 
     private CompletableFuture<Void> delayToolDelivery()

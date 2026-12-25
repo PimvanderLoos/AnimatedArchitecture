@@ -8,6 +8,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.IAnimatedArchitectureToolUtil;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
 import nl.pim16aap2.util.reflection.ReflectionBuilder;
@@ -83,10 +84,10 @@ public class AnimatedArchitectureToolUtilSpigot implements IAnimatedArchitecture
     {
         final IPlayer player = owner.getPlayer();
         if (!owner.isActive() || toolUsers.getToolUser(player).orElse(null) != owner) //NOPMD - Session identity
-            throw new IllegalStateException("Tool session is no longer active");
+            throw new CommandExecutionException(true, "Tool session is no longer active");
         final Player spigotPlayer = PlayerFactorySpigot.unwrapPlayer(player);
         if (spigotPlayer == null || !spigotPlayer.isOnline())
-            throw new IllegalStateException("Cannot give a tool to an offline player");
+            throw new CommandExecutionException(true, "Cannot give a tool to an offline player");
 
         final ItemStack tool = new ItemStack(TOOL_MATERIAL, 1);
         tool.addUnsafeEnchantment(TOOL_ENCHANTMENT, 1);
@@ -113,10 +114,7 @@ public class AnimatedArchitectureToolUtilSpigot implements IAnimatedArchitecture
         if (inventory.getItem(heldSlot) == null)
             inventory.setItem(heldSlot, tool);
         else if (!inventory.addItem(tool).isEmpty())
-        {
-            player.sendError("tool_user.base.error.inventory_full");
-            throw new CommandExecutionException(true, "Cannot give a tool because the inventory is full");
-        }
+            throw new ToolInventoryFullException();
     }
 
     @Override

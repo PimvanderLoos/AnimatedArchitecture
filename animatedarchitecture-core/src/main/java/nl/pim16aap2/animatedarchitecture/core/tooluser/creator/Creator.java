@@ -337,9 +337,12 @@ public abstract class Creator extends ToolUser
         if (name == null)
             return prepareCurrentStep().thenApply(ignored -> null);
 
-        return handleInputWithLock(name)
-            .thenCompose(accepted -> accepted || !isActive() ?
-                CompletableFuture.completedFuture(null) : prepareCurrentStep().thenApply(ignored -> null));
+        // Only a validated name is kept for a clickable delivery retry.
+        final String suppliedName = name;
+        name = null;
+        return handleInputWithLock(suppliedName)
+            .thenCompose(ignored -> isActive() && getName() == null ?
+                prepareCurrentStep().thenApply(prepared -> null) : CompletableFuture.completedFuture(null));
     }
 
     /**
@@ -635,7 +638,15 @@ public abstract class Creator extends ToolUser
         return giveTool("tool_user.base.stick_name", getToolLoreKey(),
             getPlayer().newText().append(
                 localizer.getMessage("creator.base.received_tool"), TextType.INFO, getStructureArg()))
-            .thenApply(ignored -> isActive());
+            .thenApply(ignored -> playerHasTool());
+    }
+
+    @Override
+    protected synchronized void onInventoryFull()
+    {
+        final String retry = getPlayer().formatCommand(
+            config.primaryCommandName(), "SetName %s", Util.requireNonNull(name, "Name"));
+        getPlayer().sendError("creator.base.error.inventory_full", arg -> arg.clickable(retry, retry));
     }
 
     /**
