@@ -43,12 +43,16 @@ public class PowerBlockRelocator extends ToolUser
         super(context, player);
         this.structure = structure;
 
-        giveTool(
+        init();
+    }
+
+    @Override
+    protected CompletableFuture<Void> prepareSession()
+    {
+        return giveTool(
             "tool_user.base.stick_name",
             "tool_user.powerblock_relocator.stick_lore",
-            player.newText().append(localizer.getMessage("tool_user.powerblock_relocator.init"), TextType.INFO));
-
-        init();
+            getPlayer().newText().append(localizer.getMessage("tool_user.powerblock_relocator.init"), TextType.INFO));
     }
 
     protected CompletableFuture<Boolean> moveToLoc(ILocation loc)

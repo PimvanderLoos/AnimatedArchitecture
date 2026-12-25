@@ -224,8 +224,8 @@ class AttributeButtonFactory
             {
                 commandFactory
                     .newMovePowerBlock(player, structureRetrieverFactory.of(structure))
-                    .runWithRawResult()
-                    .handleExceptional(ex -> handleExceptional(ex, player, "relocate_power_block_button"));
+                    .run()
+                    .logExceptions();
                 GuiUtil.closeAllGuis(player);
                 return true;
             },

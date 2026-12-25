@@ -30,7 +30,6 @@ import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutor
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorBoolean;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorLocation;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorOpenDirection;
-import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorString;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
@@ -114,6 +113,10 @@ public class CreatorTest
             .builder())
             .thenReturn(mock(StructureAnimationRequestBuilder.IBuilderStructure.class));
 
+        final IAnimatedArchitectureToolUtil tools = mock();
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
+
         context = new ToolUser.Context(
             mock(StructureBuilder.class),
             mock(ToolUserManager.class),
@@ -121,7 +124,7 @@ public class CreatorTest
             limitsManager,
             economyManager,
             protectionHookManager,
-            mock(IAnimatedArchitectureToolUtil.class),
+            tools,
             structureAnimationRequestBuilder,
             mock(StructureActivityManager.class),
             commandFactory,
@@ -136,7 +139,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newCreatorFactory()
             .steps(
-                newStepSupplier(creator0 -> new StepExecutorString(creator0::completeNamingStep)),
+                newStepSupplier(creator0 -> new AsyncStepExecutor<>(String.class, creator0::completeNamingStep)),
                 newDefaultStep()
             )
             .create();
@@ -163,7 +166,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newCreatorFactory()
             .steps(
-                newStepSupplier(creator0 -> new StepExecutorString(creator0::completeNamingStep)),
+                newStepSupplier(creator0 -> new AsyncStepExecutor<>(String.class, creator0::completeNamingStep)),
                 newDefaultStep()
             )
             .create();
@@ -1075,9 +1078,9 @@ public class CreatorTest
         }
 
         @Override
-        protected void giveTool()
+        protected String getToolLoreKey()
         {
-            // Do nothing
+            return "test.lore";
         }
 
         @Override

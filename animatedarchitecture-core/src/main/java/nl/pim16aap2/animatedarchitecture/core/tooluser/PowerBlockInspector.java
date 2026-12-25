@@ -17,6 +17,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Represents a type of {@link ToolUser} that tries to find powerblocks based on the locations provided by the user.
@@ -48,13 +49,17 @@ public class PowerBlockInspector extends ToolUser
         this.powerBlockManager = powerBlockManager;
         this.bypassPermission = bypassPermission;
 
-        giveTool(
+        init();
+    }
+
+    @Override
+    protected CompletableFuture<Void> prepareSession()
+    {
+        return giveTool(
             "tool_user.base.stick_name",
             "tool_user.powerblock_inspector.stick_lore",
-            player.newText().append(localizer.getMessage("tool_user.powerblock_inspector.init"), TextType.INFO)
+            getPlayer().newText().append(localizer.getMessage("tool_user.powerblock_inspector.init"), TextType.INFO)
         );
-
-        init();
     }
 
     protected boolean inspectLoc(ILocation loc)

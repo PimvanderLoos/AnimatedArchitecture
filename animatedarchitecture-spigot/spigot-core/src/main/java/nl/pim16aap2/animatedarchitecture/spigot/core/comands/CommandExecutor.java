@@ -131,8 +131,8 @@ class CommandExecutor
     {
         commandFactory
             .newInspectPowerBlock(context.getSender())
-            .runWithRawResult()
-            .handleExceptional(ex -> handleException(context, ex, "inspectPowerBlock"));
+            .run()
+            .logExceptions();
     }
 
     void listStructures(CommandContext<ICommandSender> context)
@@ -182,8 +182,8 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newMovePowerBlock(context.getSender(), structureRetriever)
-            .runWithRawResult()
-            .handleExceptional(ex -> handleException(context, ex, "movePowerBlock"));
+            .run()
+            .logExceptions();
     }
 
     // NullAway doesn't see the @Nullable on structureName.
@@ -194,8 +194,8 @@ class CommandExecutor
         final String structureName = PARAM_STRUCTURE_NAME.getNullable(context);
         commandFactory
             .newNewStructure(context.getSender(), structureType, structureName)
-            .runWithRawResult()
-            .handleExceptional(ex -> handleException(context, ex, "newStructure"));
+            .run()
+            .logExceptions();
     }
 
     void removeOwner(CommandContext<ICommandSender> context)
@@ -249,8 +249,8 @@ class CommandExecutor
     {
         commandFactory
             .newSetName(context.getSender(), PARAM_NAME.get(context))
-            .runWithRawResult()
-            .handleExceptional(ex -> handleException(context, ex, "setName"));
+            .run()
+            .logExceptions();
     }
 
     void setOpenStatus(CommandContext<ICommandSender> context)

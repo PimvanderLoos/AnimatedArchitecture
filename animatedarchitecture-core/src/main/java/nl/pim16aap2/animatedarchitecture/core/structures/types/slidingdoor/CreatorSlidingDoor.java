@@ -115,8 +115,8 @@ public class CreatorSlidingDoor extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.sliding_door.stick_lore");
+        return "creator.sliding_door.stick_lore";
     }
 }

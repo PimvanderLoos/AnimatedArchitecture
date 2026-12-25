@@ -133,6 +133,8 @@ class NewStructureTest
 
         final Creator unnamedCreator = mock(Creator.class);
         final Creator namedCreator = mock(Creator.class);
+        when(unnamedCreator.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
+        when(namedCreator.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
 
         when(doorType
             .getCreator(any(), any(), any()))

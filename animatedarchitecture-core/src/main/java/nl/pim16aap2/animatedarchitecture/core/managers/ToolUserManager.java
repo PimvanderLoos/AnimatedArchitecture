@@ -169,6 +169,10 @@ public final class ToolUserManager extends Restartable
      */
     public void startToolUser(ToolUser toolUser, int time)
     {
+        // Initial tool delivery can fail and abort the session before the command starts its timer.
+        if (!toolUser.isActive())
+            return;
+
         final ToolUserEntry pair = toolUsers.get(toolUser.getPlayer().getUUID());
         if (pair == null)
         {

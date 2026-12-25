@@ -1,6 +1,7 @@
 package nl.pim16aap2.animatedarchitecture.structures.types.portcullis;
 
 import nl.pim16aap2.animatedarchitecture.core.UnitTestUtil;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureType;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
@@ -14,12 +15,17 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.Locale;
 import java.util.OptionalInt;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
 
@@ -68,11 +74,113 @@ class CreatorPortcullisTest extends CreatorTestsUtil
     }
 
     @Test
-    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming()
+    void getInitialization_shouldWaitForToolBeforeAdvancingPastName()
+        throws Exception
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+
+        // execute
+        final var creator = new CreatorPortcullis(context, player, structureName);
+        final var ready = creator.getInitialization().toCompletableFuture();
+
+        // verify
+        Assertions.assertFalse(ready.isDone());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertEquals("SET_NAME", creator.getCurrentStep().orElseThrow().getName());
+        Assertions.assertFalse(creator.tryHandleInput("another").toCompletableFuture().join());
+        delivery.complete(null);
+        ready.get(1, TimeUnit.SECONDS);
+        Assertions.assertTrue(creator.playerHasTool());
+        Assertions.assertEquals("SET_FIRST_POS", creator.getCurrentStep().orElseThrow().getName());
+        Mockito.verify(animatedArchitectureToolUtil).giveToPlayer(
+            creator, "tool_user.base.stick_name", "creator.portcullis.stick_lore");
+    }
+
+    @Test
+    void abort_shouldIgnoreLateDeliveryAndRemoveOnlyOnce()
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, null);
+        final var naming = creator.tryHandleInput(structureName);
+
+        // execute
+        creator.abort();
+        delivery.complete(null);
+        creator.abort();
+
+        // verify
+        Assertions.assertFalse(naming.toCompletableFuture().join());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(animatedArchitectureToolUtil).removeTool(creator);
+    }
+
+    @Test
+    void getInitialization_shouldAbortWhenDeliveryFails()
+    {
+        // setup
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, structureName);
+
+        // execute
+        delivery.completeExceptionally(new IllegalStateException("Scheduler unavailable"));
+
+        // verify
+        Assertions.assertThrows(CompletionException.class,
+            () -> creator.getInitialization().toCompletableFuture().join());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(toolUserManager).abortToolUser(creator);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void completeNamingStep_shouldRetryWhenInventoryIsFull(boolean namedAtStart)
     {
         // setup
         Mockito.when(config.primaryCommandName()).thenReturn("doors");
-        final var messages = ResourceBundle.getBundle("Core", Locale.ROOT);
+        final var delivery = delayToolDelivery();
+        final var creator = new CreatorPortcullis(context, player, namedAtStart ? structureName : null);
+        final var pending = namedAtStart ? creator.getInitialization() : creator.tryHandleInput(structureName);
+
+        // execute
+        delivery.completeExceptionally(new ToolInventoryFullException());
+        pending.toCompletableFuture().join();
+
+        // verify
+        Assertions.assertTrue(creator.isActive());
+        Assertions.assertFalse(creator.playerHasTool());
+        Assertions.assertEquals("SET_NAME", creator.getCurrentStep().orElseThrow().getName());
+        assertThatMessageable(player).sentErrorMessage("creator.base.error.inventory_full")
+            .withArgs("/doors SetName " + structureName);
+        Mockito.verify(toolUserManager, Mockito.never()).abortToolUser(creator);
+
+        final var retryDelivery = delayToolDelivery();
+        final var retry = creator.tryHandleInput(structureName).toCompletableFuture();
+        Assertions.assertFalse(retry.isDone());
+        retryDelivery.complete(null);
+        Assertions.assertTrue(retry.join());
+        Assertions.assertTrue(creator.playerHasTool());
+        Assertions.assertEquals("SET_FIRST_POS", creator.getCurrentStep().orElseThrow().getName());
+    }
+
+    private CompletableFuture<Void> delayToolDelivery()
+    {
+        final var delivery = new CompletableFuture<Void>();
+        Mockito.when(animatedArchitectureToolUtil.giveToPlayer(Mockito.any(), Mockito.anyString(), Mockito.anyString()))
+            .thenReturn(delivery.minimalCompletionStage());
+        return delivery;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "es-ES", "sv-SE", "ta-IN"})
+    void getCurrentStepMessage_shouldUseConfiguredCommandForNaming(String languageTag)
+    {
+        // setup
+        Mockito.when(config.primaryCommandName()).thenReturn("doors");
+        final var messages = ResourceBundle.getBundle("Core", Locale.forLanguageTag(languageTag));
         final var localizer = Mockito.spy(UnitTestUtil.initPersonalizedLocalizer());
         Mockito.doReturn(messages.getString("creator.base.give_name")).when(localizer)
             .getMessage("creator.base.give_name");
@@ -84,7 +192,8 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         final var creator = new CreatorPortcullis(context, player, null);
 
         // verify
-        Assertions.assertTrue(creator.getCurrentStepMessage().toString().contains("/doors SetName <name>"));
+        final var prompt = creator.getCurrentStepMessage().toString();
+        Assertions.assertTrue(prompt.contains("/doors SetName <"), prompt);
     }
 
     @Test
@@ -106,6 +215,30 @@ class CreatorPortcullisTest extends CreatorTestsUtil
         // verify
         Mockito.verify(components).newClickableTextComponent(
             Mockito.any(), Mockito.eq("/doors UpdateCreator SET_BLOCKS_TO_MOVE"), Mockito.any());
+    }
+
+    @Test
+    void confirm_shouldSucceedOnceWhenRemovalFailsAfterCreation()
+    {
+        // setup
+        final var creator = startCreation();
+        setEconomyEnabled(false);
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(true, provideInput(MovementDirection.UP));
+        Assertions.assertEquals(true, provideInput(5));
+        final var removal = new CompletableFuture<Void>();
+        Mockito.when(animatedArchitectureToolUtil.removeTool(creator)).thenReturn(removal);
+
+        // execute
+        final var confirmation = creator.confirm("REVIEW_RESULT").toCompletableFuture();
+        Assertions.assertFalse(confirmation.isDone());
+        removal.completeExceptionally(new IllegalStateException("Inventory unavailable"));
+
+        // verify
+        Assertions.assertTrue(confirmation.join());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(databaseManager).addStructure(Mockito.any(), Mockito.eq(player));
+        Mockito.verify(animatedArchitectureToolUtil).removeTool(creator);
     }
 
     @Test

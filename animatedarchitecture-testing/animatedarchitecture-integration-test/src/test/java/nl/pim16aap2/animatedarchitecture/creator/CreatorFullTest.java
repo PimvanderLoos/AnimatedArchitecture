@@ -40,6 +40,7 @@ class CreatorFullTest extends CreatorTestsUtil
         super.beforeEach();
 
         final var structureType = Mockito.mock(StructureType.class);
+        Mockito.when(structureType.getLocalizationKey()).thenReturn("StructureType");
         Mockito
             .when(structureType.getValidMovementDirections())
             .thenReturn(EnumSet.of(MovementDirection.NORTH, MovementDirection.SOUTH));
@@ -140,8 +141,9 @@ class CreatorFullTest extends CreatorTestsUtil
         }
 
         @Override
-        protected void giveTool()
+        protected String getToolLoreKey()
         {
+            return "test.lore";
         }
 
         @Override

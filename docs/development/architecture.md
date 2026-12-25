@@ -14,6 +14,19 @@ and [LocalizationManagerIntegrationTest][].
 For missing input, follow the [delayed command example](../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/commands/package-info.java).
 For a multi-step creation flow, start at [CreatorBigDoor][] and follow [ToolUserManager][].
 
+Tool sessions register before `prepareSession()` runs. Commands wait for `getInitialization()`
+to finish the first prompt or tool delivery. Custom creators supply `getToolLoreKey()` and let the
+shared naming step deliver the tool. When migrating a tool utility, pass the owning `ToolUser` to
+`giveToPlayer` and `removeTool` and return a `CompletionStage<Void>` for the inventory change.
+Spigot runs both operations on the main thread. If the inventory is full, signal
+`ToolInventoryFullException`. A creator keeps the validated name, offers a clickable `SetName`
+retry and stays on the naming step. Power block tools end their session and ask the player to retry.
+
+Aborting deactivates the session immediately and schedules removal by session ID so a replacement
+keeps its tool. The last step waits up to 10 seconds for removal. A cleanup failure is logged once
+and preserves the step result. The default `Confirm` timeout reserves 10 extra seconds for this
+cleanup. Explicit command timeouts still apply to the entire operation.
+
 Return or compose the `CompletionStage` from a command. `run()` handles failures for the sender.
 Use `runWithRawResult()` when the caller handles failures. On these stages, cancelling or timing out
 the result of `toCompletableFuture()` only affects the caller's copy. Plugins compiled against the

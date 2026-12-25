@@ -15,6 +15,8 @@ import nl.pim16aap2.animatedarchitecture.core.api.IProtectionHookManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory;
 import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.localization.PersonalizedLocalizer;
 import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.managers.LimitsManager;
@@ -25,6 +27,7 @@ import nl.pim16aap2.animatedarchitecture.core.text.Text;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
+import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import org.jetbrains.annotations.CheckReturnValue;
 import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +36,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -64,6 +69,15 @@ public abstract class ToolUser
     @Getter
     private final IPlayer player;
 
+    /**
+     * Identifies the tool across delayed inventory operations and replacement sessions.
+     */
+    @Getter
+    private final UUID toolId = UUID.randomUUID();
+
+    @GuardedBy("this")
+    private CompletionStage<Void> initialization = CompletableFuture.completedStage(null);
+
     protected final PersonalizedLocalizer localizer;
 
     /**
@@ -92,10 +106,10 @@ public abstract class ToolUser
     private volatile Procedure procedure;
 
     /**
-     * Checks if this {@link ToolUser} has been shut down or not.
+     * Shared by all cleanup paths once this session has been shut down.
      */
     @GuardedBy("this")
-    private boolean isShutDown = false;
+    private @Nullable CompletionStage<Void> cleanup;
 
     /**
      * Keeps track of whether this {@link ToolUser} is active or not.
@@ -179,7 +193,36 @@ public abstract class ToolUser
         if (!active)
             return;
 
-        toolUserManager.registerToolUser(this);
+        initialization = runWithLock(() ->
+        {
+            toolUserManager.registerToolUser(this);
+            return CompletableFuture.completedFuture(null).thenCompose(ignored -> prepareSession());
+        })
+            .whenComplete((ignored, failure) ->
+            {
+                if (failure != null)
+                    abort();
+            }).minimalCompletionStage();
+    }
+
+    /**
+     * Prepares the registered session while the input lock is held.
+     *
+     * @return Completion of the initial prompt or tool delivery.
+     */
+    protected CompletableFuture<Void> prepareSession()
+    {
+        return CompletableFuture.completedFuture(null);
+    }
+
+    /**
+     * Tracks when the session is ready for its first player action.
+     *
+     * @return A read-only view of the initial prompt or tool delivery.
+     */
+    public final synchronized CompletionStage<Void> getInitialization()
+    {
+        return initialization;
     }
 
     /**
@@ -196,17 +239,28 @@ public abstract class ToolUser
     /**
      * Takes care of the final part of the process. This unregisters this {@link ToolUser} and removes the tool from the
      * player's inventory (if they still have it).
+     *
+     * @return Completion of the inventory cleanup, shared across repeated calls.
      */
-    protected final synchronized void cleanUpProcess()
+    protected final synchronized CompletionStage<Void> cleanUpProcess()
     {
         assertInitialized();
 
-        if (isShutDown)
-            return;
-        isShutDown = true;
-        removeTool();
+        if (cleanup != null)
+            return cleanup;
         active = false;
+        playerHasTool = false;
+        // The manager calls abort() again. Publish a shared result even if removal throws synchronously.
+        cleanup = CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.removeTool(this))
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
+            .exceptionally(failure ->
+            {
+                log.atError().withCause(failure).log("Failed to remove tool for player %s", player.getUUID());
+                return null;
+            }).minimalCompletionStage();
         toolUserManager.abortToolUser(this);
+        return cleanup;
     }
 
     /**
@@ -221,7 +275,17 @@ public abstract class ToolUser
     }
 
     /**
-     * Adds the AnimatedArchitecture tool from the player's inventory.
+     * Reports a full inventory and fails delivery. A session with a retry step can override this
+     * method and return normally to keep waiting for input.
+     */
+    protected void onInventoryFull()
+    {
+        player.sendError("tool_user.base.error.inventory_full");
+        throw new CommandExecutionException(true, "No free inventory slot for the tool");
+    }
+
+    /**
+     * Adds the tool to the player's inventory and notifies the player after delivery.
      *
      * @param nameKey
      *     The localization key of the name of the tool.
@@ -229,23 +293,40 @@ public abstract class ToolUser
      *     The localization key of the lore of the tool.
      * @param text
      *     The message to send to the player after giving them the tool.
+     * @return Completion of the inventory update and notification.
      */
-    protected final synchronized void giveTool(String nameKey, String loreKey, @Nullable Text text)
+    protected final synchronized CompletableFuture<Void> giveTool(String nameKey, String loreKey, Text text)
     {
-        animatedArchitectureToolUtil.giveToPlayer(getPlayer(), nameKey, loreKey);
-        playerHasTool = true;
-
-        if (text != null)
-            getPlayer().sendMessage(text);
+        if (!active)
+            return CompletableFuture.failedFuture(new CommandExecutionException(true, "Tool user is no longer active"));
+        return CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.giveToPlayer(this, nameKey, loreKey))
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
+            .<Void>handle((ignored, failure) ->
+            {
+                finishToolDelivery(text, failure);
+                return null;
+            })
+            .whenComplete((ignored, failure) ->
+            {
+                if (failure != null)
+                    abort();
+            });
     }
 
-    /**
-     * Removes the AnimatedArchitecture tool from the player's inventory.
-     */
-    protected final synchronized void removeTool()
+    private synchronized void finishToolDelivery(Text text, @Nullable Throwable failure)
     {
-        animatedArchitectureToolUtil.removeTool(getPlayer());
-        playerHasTool = false;
+        if (!active)
+            return;
+        if (failure != null)
+        {
+            if (!(Util.getRootCause(failure) instanceof ToolInventoryFullException))
+                throw new CompletionException(failure);
+            onInventoryFull();
+            return;
+        }
+        playerHasTool = true;
+        player.sendMessage(text);
     }
 
     /**
@@ -405,8 +486,7 @@ public abstract class ToolUser
 
                 if (isLastStep)
                 {
-                    cleanUpProcess();
-                    return CompletableFuture.completedFuture(true);
+                    return cleanUpProcess().thenApply(ignored -> true);
                 }
 
                 procedure.handleStepCompletion();
@@ -614,20 +694,6 @@ public abstract class ToolUser
     }
 
     /**
-     * Sets the playerHasTool field.
-     *
-     * @param playerHasTool
-     *     The new value.
-     * @return The old value.
-     */
-    protected final synchronized boolean setPlayerHasTool(boolean playerHasTool)
-    {
-        final boolean old = this.playerHasTool;
-        this.playerHasTool = playerHasTool;
-        return old;
-    }
-
-    /**
      * Accessor for {@link #playerHasTool}.
      *
      * @return The value of {@link #playerHasTool}.
@@ -770,7 +836,7 @@ public abstract class ToolUser
     public synchronized String toString()
     {
         return "ToolUser(player=" + this.player +
-            ", isShutDown=" + this.isShutDown +
+            ", isShutDown=" + (cleanup != null) +
             ", active=" + this.active +
             ", playerHasTool=" + this.playerHasTool +
             ", inputLock=" + inputLock +
