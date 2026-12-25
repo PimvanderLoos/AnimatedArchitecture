@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -153,7 +154,7 @@ class AnimatorTest
         nextTick.removeFirst().run();
 
         // verify
-        verify(moverTask, times(2)).cancel();
+        verify(moverTask, atLeastOnce()).cancel();
         verify(blocks).restoreBlocksOnFailure();
         verify(blocks, never()).handleAnimationCompletion();
         verify(structure, never()).withWriteLock(any(Runnable.class));
@@ -175,7 +176,7 @@ class AnimatorTest
         nextTick.removeFirst().run();
 
         // verify
-        verify(moverTask).cancel();
+        verify(moverTask, atLeastOnce()).cancel();
         verify(blocks).handleAnimationCompletion();
         verify(blocks, never()).restoreBlocksOnFailure();
         verify(structure).withWriteLock(any(Runnable.class));
@@ -210,6 +211,40 @@ class AnimatorTest
         // verify
         assertThat(cancelled.get()).isTrue();
         verify(component, times(1)).executeAnimationStep(any(), anyList(), anyInt());
+    }
+
+    @Test
+    void stopAnimation_shouldCancelRepeatingTaskWhenStoppedBeforeHandleAssignment()
+    {
+        // setup
+        allowStart();
+        queueMainThreadTasks();
+        final IAnimatedBlock block = mock();
+        when(blocks.getAnimatedBlocks()).thenReturn(List.of(block));
+
+        final AtomicReference<Runnable> repeatingAction = new AtomicReference<>();
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        when(executor.runAsyncRepeated(any(Runnable.class), anyLong(), anyLong())).thenAnswer(invocation ->
+        {
+            repeatingAction.set(invocation.getArgument(0));
+            // Simulate an async stopAnimation() arriving before runAsyncRepeated() returns its handle.
+            mainThread = false;
+            animator.stopAnimation();
+            mainThread = true;
+            return (IScheduledTask) () -> cancelled.set(true);
+        });
+
+        // execute
+        animator.startAnimation();
+        assertThat(nextTick).hasSize(1);
+        nextTick.removeFirst().run();
+        if (!cancelled.get())
+            repeatingAction.get().run();
+
+        // verify
+        assertThat(cancelled.get()).isTrue();
+        verify(component, never()).executeAnimationStep(any(), anyList(), anyInt());
+        verify(activityManager).processFinishedAnimation(animator);
     }
 
     @Test

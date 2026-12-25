@@ -608,9 +608,9 @@ public final class Animator implements IAnimator
         final boolean rollback = aborted;
         try
         {
+            cancelMoverTask();
             if (rollback)
             {
-                cancelMoverTask();
                 animatedBlockContainer.restoreBlocksOnFailure();
             }
             else
