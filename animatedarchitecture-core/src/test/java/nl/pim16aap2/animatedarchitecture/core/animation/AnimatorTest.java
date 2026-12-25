@@ -2,6 +2,7 @@ package nl.pim16aap2.animatedarchitecture.core.animation;
 
 import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
 import nl.pim16aap2.animatedarchitecture.core.events.StructureActionCause;
@@ -22,18 +23,24 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadMode.VERIFY_LOADED;
 import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadResult.FAIL;
 import static nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader.ChunkLoadResult.PASS;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -135,7 +142,7 @@ class AnimatorTest
     void blockingAbort_shouldWinAgainstQueuedCompletion()
     {
         // setup
-        startWithOneBlock();
+        final IScheduledTask moverTask = startWithOneBlock();
         queueMainThreadTasks();
         mainThread = false;
         animator.stopAnimation();
@@ -146,6 +153,7 @@ class AnimatorTest
         nextTick.removeFirst().run();
 
         // verify
+        verify(moverTask, times(2)).cancel();
         verify(blocks).restoreBlocksOnFailure();
         verify(blocks, never()).handleAnimationCompletion();
         verify(structure, never()).withWriteLock(any(Runnable.class));
@@ -157,7 +165,7 @@ class AnimatorTest
     void stopAnimation_shouldCompleteAndScheduleRedstoneCheckOnce()
     {
         // setup
-        startWithOneBlock();
+        final IScheduledTask moverTask = startWithOneBlock();
         queueMainThreadTasks();
 
         // execute
@@ -167,11 +175,41 @@ class AnimatorTest
         nextTick.removeFirst().run();
 
         // verify
+        verify(moverTask).cancel();
         verify(blocks).handleAnimationCompletion();
         verify(blocks, never()).restoreBlocksOnFailure();
         verify(structure).withWriteLock(any(Runnable.class));
         verify(executor).runAsyncLater(any(Runnable.class), anyLong());
         verify(activityManager).processFinishedAnimation(animator);
+    }
+
+    @Test
+    void stopAnimation_shouldCancelRepeatingTaskAndStopFurtherTicks()
+    {
+        // setup
+        allowStart();
+        final IAnimatedBlock block = mock();
+        when(blocks.getAnimatedBlocks()).thenReturn(List.of(block));
+
+        final AtomicReference<Runnable> repeatingAction = new AtomicReference<>();
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        when(executor.runAsyncRepeated(any(Runnable.class), anyLong(), anyLong())).thenAnswer(invocation ->
+        {
+            repeatingAction.set(invocation.getArgument(0));
+            return (IScheduledTask) () -> cancelled.set(true);
+        });
+        animator.startAnimation();
+
+        // execute
+        if (!cancelled.get())
+            repeatingAction.get().run();
+        animator.stopAnimation();
+        if (!cancelled.get())
+            repeatingAction.get().run();
+
+        // verify
+        assertThat(cancelled.get()).isTrue();
+        verify(component, times(1)).executeAnimationStep(any(), anyList(), anyInt());
     }
 
     @Test
@@ -195,12 +233,15 @@ class AnimatorTest
         when(blocks.createAnimatedBlocks(snapshot, component)).thenReturn(true);
     }
 
-    private void startWithOneBlock()
+    private IScheduledTask startWithOneBlock()
     {
         allowStart();
         final IAnimatedBlock block = mock();
+        final IScheduledTask moverTask = mock();
         when(blocks.getAnimatedBlocks()).thenReturn(List.of(block));
+        when(executor.runAsyncRepeated(any(Runnable.class), anyLong(), anyLong())).thenReturn(moverTask);
         animator.startAnimation();
+        return moverTask;
     }
 
     private void queueMainThreadTasks()

@@ -5,6 +5,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.api.IRedstoneManager;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.PlayerData;
 import nl.pim16aap2.animatedarchitecture.core.api.factories.IPlayerFactory;
@@ -239,7 +240,7 @@ class StructureRedstoneHandlerTest
         // setup
         final long initialVersion = handler.currentVersion();
         // Prevent the scheduled verification from actually running so we can inspect state
-        doNothing().when(executor).runAsyncLater(any(Runnable.class), anyLong());
+        when(executor.runAsyncLater(any(Runnable.class), anyLong())).thenReturn(mock(IScheduledTask.class));
 
         // execute
         handler.onStateChanged();
@@ -255,7 +256,7 @@ class StructureRedstoneHandlerTest
         // setup
         mockRedstoneEnabled();
         // Stop the executor from running tasks immediately so we can control version/snapshot state
-        doNothing().when(executor).runAsyncLater(any(Runnable.class), anyLong());
+        when(executor.runAsyncLater(any(Runnable.class), anyLong())).thenReturn(mock(IScheduledTask.class));
 
         // Bump version to 1; snapshot returned by the supplier still reports version 0 (stale)
         handler.onStateChanged(); // version -> 1
@@ -275,11 +276,11 @@ class StructureRedstoneHandlerTest
         mockRedstoneEnabled();
         snapshotRef.set(createSnapshot(false, false, 0, true)); // locked -> verifyRedstoneState exits early
         final var capturedTask = new AtomicReference<Runnable>();
-        doAnswer(invocation ->
+        when(executor.runAsyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
         {
             capturedTask.set(invocation.getArgument(0));
-            return null;
-        }).when(executor).runAsyncLater(any(Runnable.class), anyLong());
+            return mock(IScheduledTask.class);
+        });
 
         // execute - first schedule captures the task; second is coalesced
         handler.scheduleVerification();
@@ -302,11 +303,11 @@ class StructureRedstoneHandlerTest
         mockRedstoneEnabled();
         snapshotRef.set(createSnapshot(false, false, 0, true)); // locked -> verifyRedstoneState exits early
         final var capturedTask = new AtomicReference<Runnable>();
-        doAnswer(invocation ->
+        when(executor.runAsyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
         {
             capturedTask.set(invocation.getArgument(0));
-            return null;
-        }).when(executor).runAsyncLater(any(Runnable.class), anyLong());
+            return mock(IScheduledTask.class);
+        });
 
         // execute - single schedule, no second call
         handler.scheduleVerification();

@@ -7,6 +7,7 @@ import lombok.experimental.ExtensionMethod;
 import nl.pim16aap2.animatedarchitecture.core.api.IChunkLoader;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimationHook;
@@ -23,7 +24,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.TimerTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -161,16 +161,11 @@ public final class Animator implements IAnimator
     private volatile @Nullable List<IAnimationHook> hooks;
 
     /**
-     * The task that moves the animated blocks.
+     * The handle for the task that moves the animated blocks.
      * <p>
      * This will be null until the animation starts (if it does, see {@link #skipAnimation}).
      */
-    private volatile @Nullable TimerTask moverTask = null;
-
-    /**
-     * The ID of the {@link #moverTask}.
-     */
-    private volatile @Nullable Integer moverTaskID = null;
+    private volatile @Nullable IScheduledTask moverTask = null;
 
     /**
      * The duration of the animation measured in ticks.
@@ -536,7 +531,7 @@ public final class Animator implements IAnimator
 
         final int stopCount = getStopCount();
 
-        final TimerTask moverTask0 = new TimerTask()
+        final Runnable moverTask0 = new Runnable()
         {
             private int counter = 0;
 
@@ -565,8 +560,10 @@ public final class Animator implements IAnimator
                 }
             }
         };
-        moverTaskID = executor.runAsyncRepeated(moverTask0, START_DELAY, this.serverTickTime);
-        moverTask = moverTask0;
+        final IScheduledTask scheduledTask = executor.runAsyncRepeated(moverTask0, START_DELAY, this.serverTickTime);
+        moverTask = scheduledTask;
+        if (aborted || isFinished.get())
+            scheduledTask.cancel();
     }
 
     /**
@@ -622,7 +619,7 @@ public final class Animator implements IAnimator
                 if (animationType.requiresWriteAccess())
                     structure.withWriteLock(this::updateCoords);
                 if (gracefulStop && moverTask != null)
-                    executor.runAsyncLater((Runnable) structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
+                    executor.runAsyncLater(structure::verifyRedstoneState, VERIFY_REDSTONE_DELAY);
                 final Animation<IAnimatedBlock> animation = animationData;
                 if (gracefulStop && animation != null)
                 {
@@ -648,9 +645,9 @@ public final class Animator implements IAnimator
 
     private void cancelMoverTask()
     {
-        final TimerTask task = moverTask;
+        final @Nullable IScheduledTask task = moverTask;
         if (task != null)
-            executor.cancel(task, Objects.requireNonNull(moverTaskID));
+            task.cancel();
     }
 
     /**

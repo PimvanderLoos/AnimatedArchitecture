@@ -12,6 +12,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.HighlightedBlockSpawner;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IHighlightedBlock;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.api.restartable.IRestartable;
 import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
@@ -26,7 +27,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -46,19 +47,14 @@ import java.util.concurrent.ConcurrentHashMap;
 @CustomLog
 public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner implements IRestartable
 {
-    private static final BukkitRunnable NULL_RUNNABLE = new BukkitRunnable()
+    private static final IScheduledTask NO_OP_TASK = () ->
     {
-        @Override
-        public void run()
-        {
-            throw new UnsupportedOperationException();
-        }
     };
 
     @Getter
     private final Map<Color, Team> teams = new EnumMap<>(Color.class);
 
-    private final Map<IHighlightedBlock, BukkitRunnable> spawnedBlocks = new ConcurrentHashMap<>(128);
+    private final Map<TrackedHighlightedBlock, IScheduledTask> spawnedBlocks = new ConcurrentHashMap<>(128);
 
     private final AnimatedArchitecturePlugin plugin;
 
@@ -134,8 +130,7 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
         //noinspection UnstableApiUsage
         spigotPlayer.showEntity(plugin, entity);
 
-        onBlockSpawn(block, time);
-        return Optional.of(block);
+        return Optional.of(onBlockSpawn(block, time));
     }
 
     private HighlightedBlockDisplay newPreviewBlock(IWorld world, RotatedPosition rotatedPosition, Color color)
@@ -164,24 +159,29 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
         return true;
     }
 
-    private void onBlockSpawn(IHighlightedBlock block, @Nullable Long time)
+    private TrackedHighlightedBlock onBlockSpawn(IHighlightedBlock block, @Nullable Long time)
     {
-        if (time == null)
-            spawnedBlocks.put(block, NULL_RUNNABLE);
-        else
+        final TrackedHighlightedBlock trackedBlock = new TrackedHighlightedBlock(block);
+        spawnedBlocks.put(trackedBlock, NO_OP_TASK);
+
+        if (time != null)
         {
-            final BukkitRunnable killTask = new BukkitRunnable()
-            {
-                @Override
-                public void run()
-                {
-                    block.kill();
-                    spawnedBlocks.remove(block);
-                }
-            };
-            executor.runSyncLater(killTask, time);
-            spawnedBlocks.put(block, killTask);
+            final IScheduledTask killTask = executor.runSyncLater(() -> clearBlock(trackedBlock, false), time);
+            if (!spawnedBlocks.replace(trackedBlock, NO_OP_TASK, killTask))
+                killTask.cancel();
         }
+        return trackedBlock;
+    }
+
+    private void clearBlock(TrackedHighlightedBlock block, boolean cancelTask)
+    {
+        final @Nullable IScheduledTask task = spawnedBlocks.remove(block);
+        if (task == null)
+            return;
+
+        if (cancelTask)
+            task.cancel();
+        block.killDelegate();
     }
 
     /**
@@ -236,20 +236,34 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
 
     private void killAllSpawnedBlocks()
     {
-        for (final var entry : spawnedBlocks.entrySet())
+        for (final TrackedHighlightedBlock block : List.copyOf(spawnedBlocks.keySet()))
+            clearBlock(block, true);
+    }
+
+    private final class TrackedHighlightedBlock implements IHighlightedBlock
+    {
+        private final IHighlightedBlock delegate;
+
+        private TrackedHighlightedBlock(IHighlightedBlock delegate)
         {
-            try
-            {
-                final BukkitRunnable task = entry.getValue();
-                if (task != NULL_RUNNABLE)
-                    task.cancel();
-            }
-            catch (IllegalStateException e)
-            {
-                log.atDebug().withCause(e).log("Failed to cancel task for glowing block!");
-            }
-            entry.getKey().kill();
+            this.delegate = delegate;
         }
-        spawnedBlocks.clear();
+
+        @Override
+        public void kill()
+        {
+            clearBlock(this, true);
+        }
+
+        @Override
+        public void moveToTarget(RotatedPosition target)
+        {
+            delegate.moveToTarget(target);
+        }
+
+        private void killDelegate()
+        {
+            delegate.kill();
+        }
     }
 }

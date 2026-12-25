@@ -20,8 +20,11 @@ In [Structure][], avoid requesting write access while holding a read lock. Use [
 when another thread needs a stable view.
 
 Check [IExecutor][] for the thread on which work must run. Follow the returned future to see when
-the caller can observe completion. For example, [Animator][] finishes block changes on the main thread,
-while persistence continues asynchronously.
+the caller can observe completion, and retain the returned [IScheduledTask][] handle when delayed or
+repeating work must be cancelled on stop or cleanup. Plugins compiled against the previous
+`IExecutor` scheduling return types or removed `TimerTask` overloads need to be recompiled. For
+example, [Animator][] finishes block changes on the main thread, while persistence continues
+asynchronously.
 
 Prefer [CompletableFutureExtensions][] for asynchronous failure handling. Annotate the containing
 class with Lombok's `@ExtensionMethod(CompletableFutureExtensions.class)` to call these methods
@@ -39,6 +42,7 @@ Return or compose the resulting future when the caller needs to observe completi
 [Structure]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/structures/Structure.java
 [StructureSnapshot]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/structures/StructureSnapshot.java
 [IExecutor]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/api/IExecutor.java
+[IScheduledTask]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/api/IScheduledTask.java
 [Animator]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/animation/Animator.java
 [DatabaseManager]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/managers/DatabaseManager.java
 [CompletableFutureExtensions]: ../../animatedarchitecture-core/src/main/java/nl/pim16aap2/animatedarchitecture/core/util/CompletableFutureExtensions.java
