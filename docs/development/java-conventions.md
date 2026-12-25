@@ -21,10 +21,8 @@ when another thread needs a stable view.
 
 Check [IExecutor][] for the thread on which work must run. Follow the returned future to see when
 the caller can observe completion, and retain the returned [IScheduledTask][] handle when delayed or
-repeating work must be cancelled on stop or cleanup. Plugins compiled against the previous
-`IExecutor` scheduling return types or removed `TimerTask` overloads need to be recompiled. For
-example, [Animator][] finishes block changes on the main thread, while persistence continues
-asynchronously.
+repeating work must be cancelled on stop or cleanup. For example, [Animator][] finishes block changes
+on the main thread, while persistence continues asynchronously.
 
 Prefer [CompletableFutureExtensions][] for asynchronous failure handling. Annotate the containing
 class with Lombok's `@ExtensionMethod(CompletableFutureExtensions.class)` to call these methods

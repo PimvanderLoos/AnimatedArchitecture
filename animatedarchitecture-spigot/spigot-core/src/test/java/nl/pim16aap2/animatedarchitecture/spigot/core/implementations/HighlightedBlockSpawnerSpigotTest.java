@@ -53,7 +53,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -99,7 +98,6 @@ class HighlightedBlockSpawnerSpigotTest
     private ExecutorSpigot executor;
     private HighlightedBlockSpawnerSpigot spawner;
     private List<ScheduledEntry> scheduledTasks;
-    private List<Runnable> mainThreadQueue;
     private IPlayer player;
     private IWorld world;
 
@@ -115,24 +113,11 @@ class HighlightedBlockSpawnerSpigotTest
         when(scoreboard.getTeam(anyString())).thenAnswer(invocation -> mock(Team.class));
 
         scheduledTasks = new ArrayList<>();
-        mainThreadQueue = new ArrayList<>();
-        lenient().when(scheduler.runTaskLater(any(Plugin.class), any(Runnable.class), anyLong())).thenAnswer(inv ->
+        when(scheduler.runTaskLater(any(Plugin.class), any(Runnable.class), anyLong())).thenAnswer(inv ->
         {
-            final Runnable runnable = inv.getArgument(1);
-            final AtomicBoolean cancelled = new AtomicBoolean(false);
-            final BukkitTask bukkitTask = mock();
-            lenient().doAnswer(i ->
-            {
-                cancelled.set(true);
-                return null;
-            }).when(bukkitTask).cancel();
-            scheduledTasks.add(new ScheduledEntry(runnable, cancelled));
+            final FakeBukkitTask bukkitTask = new FakeBukkitTask(plugin, scheduledTasks.size() + 1);
+            scheduledTasks.add(new ScheduledEntry(inv.getArgument(1), bukkitTask));
             return bukkitTask;
-        });
-        lenient().when(scheduler.scheduleSyncDelayedTask(any(Plugin.class), any(Runnable.class))).thenAnswer(inv ->
-        {
-            mainThreadQueue.add(inv.getArgument(1));
-            return mainThreadQueue.size();
         });
 
         final UUID playerUuid = UUID.randomUUID();
@@ -181,7 +166,7 @@ class HighlightedBlockSpawnerSpigotTest
 
         // verify
         assertThat(scheduledTasks).hasSize(1);
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isTrue();
         assertThat(logCaptor.getDebugLogs()).isEmpty();
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(timedEntity, times(1)).remove();
@@ -212,7 +197,7 @@ class HighlightedBlockSpawnerSpigotTest
 
         // verify
         assertThat(scheduledTasks).hasSize(1);
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isTrue();
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(timedEntity, times(1)).remove();
         verify(untimedEntity, times(1)).remove();
@@ -223,6 +208,13 @@ class HighlightedBlockSpawnerSpigotTest
         throws Exception
     {
         // setup
+        final List<Runnable> mainThreadQueue = new ArrayList<>();
+        when(scheduler.scheduleSyncDelayedTask(any(Plugin.class), any(Runnable.class))).thenAnswer(inv ->
+        {
+            mainThreadQueue.add(inv.getArgument(1));
+            return mainThreadQueue.size();
+        });
+
         final BlockDisplay entity = mockBlockDisplay();
         when(bukkitWorld.spawn(any(Location.class), eq(BlockDisplay.class))).thenReturn(entity);
 
@@ -245,13 +237,13 @@ class HighlightedBlockSpawnerSpigotTest
 
         // verify - cleanup was queued for the main thread; running it removes the block and cancels expiry
         assertThat(mainThreadQueue).hasSize(1);
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isFalse();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isFalse();
         verify(entity, never()).remove();
 
         mainThreadQueue.removeFirst().run();
         advancePendingTasks();
 
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isTrue();
         verify(entity, times(1)).remove();
     }
 
@@ -273,13 +265,13 @@ class HighlightedBlockSpawnerSpigotTest
         assertThatThrownBy(timedBlock::kill)
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("remove failed");
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isFalse();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isFalse();
 
         spawner.shutDown();
         advancePendingTasks();
 
         // verify
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isTrue();
         verify(entity, times(2)).remove();
     }
 
@@ -301,7 +293,7 @@ class HighlightedBlockSpawnerSpigotTest
 
         // verify
         assertThat(scheduledTasks).hasSize(1);
-        assertThat(scheduledTasks.getFirst().cancelled().get()).isFalse();
+        assertThat(scheduledTasks.getFirst().task().isCancelled()).isFalse();
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(entity, times(1)).remove();
     }
@@ -317,12 +309,55 @@ class HighlightedBlockSpawnerSpigotTest
     {
         for (final ScheduledEntry entry : scheduledTasks)
         {
-            if (!entry.cancelled().get())
+            if (!entry.task().isCancelled())
                 entry.runnable().run();
         }
     }
 
-    private record ScheduledEntry(Runnable runnable, AtomicBoolean cancelled)
+    private record ScheduledEntry(Runnable runnable, FakeBukkitTask task)
     {
+    }
+
+    private static final class FakeBukkitTask implements BukkitTask
+    {
+        private final Plugin owner;
+        private final int taskId;
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        private FakeBukkitTask(Plugin owner, int taskId)
+        {
+            this.owner = owner;
+            this.taskId = taskId;
+        }
+
+        @Override
+        public int getTaskId()
+        {
+            return taskId;
+        }
+
+        @Override
+        public Plugin getOwner()
+        {
+            return owner;
+        }
+
+        @Override
+        public boolean isSync()
+        {
+            return true;
+        }
+
+        @Override
+        public boolean isCancelled()
+        {
+            return cancelled.get();
+        }
+
+        @Override
+        public void cancel()
+        {
+            cancelled.set(true);
+        }
     }
 }

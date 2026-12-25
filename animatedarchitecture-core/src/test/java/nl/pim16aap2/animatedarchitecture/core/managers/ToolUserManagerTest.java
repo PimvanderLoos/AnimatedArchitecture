@@ -24,11 +24,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -54,18 +55,13 @@ class ToolUserManagerTest
     {
         toolUserManager = new ToolUserManager(restartableHolder, executor);
         scheduledTasks = new ArrayList<>();
-        lenient().when(executor.runSyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
-        {
-            final FakeScheduledTask task = new FakeScheduledTask(invocation.getArgument(0));
-            scheduledTasks.add(task);
-            return task;
-        });
     }
 
     @Test
     void cancelToolUser_shouldCancelScheduledTimeoutWithoutCreationCancelledMessage()
     {
         // setup
+        stubDefaultScheduler();
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final ToolUser toolUser = newToolUser(player, true);
@@ -89,10 +85,11 @@ class ToolUserManagerTest
     void abortToolUser_shouldCancelScheduledTimeoutOnNormalCompletion()
     {
         // setup
+        stubDefaultScheduler();
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final AtomicBoolean active = new AtomicBoolean(true);
-        final ToolUser toolUser = newStatefulToolUser(player, active);
+        final ToolUser toolUser = newSynchronizedToolUser(player, active, false);
         toolUserManager.registerToolUser(toolUser);
         toolUserManager.startToolUser(toolUser, 1_000);
 
@@ -116,8 +113,9 @@ class ToolUserManagerTest
     void registerToolUser_shouldCancelPreviousTimeoutAndKeepReplacementActive()
     {
         // setup
+        stubDefaultScheduler();
         final UUID playerUuid = UUID.randomUUID();
-        final IPlayer player = newPlayer(playerUuid);
+        final IPlayer player = newNamedPlayer(playerUuid);
         final ToolUser first = newToolUser(player, true);
         final ToolUser second = newToolUser(player, true);
         toolUserManager.registerToolUser(first);
@@ -141,6 +139,7 @@ class ToolUserManagerTest
     void abortToolUserByUuid_shouldCancelScheduledTimeout()
     {
         // setup
+        stubDefaultScheduler();
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final ToolUser toolUser = newToolUser(player, true);
@@ -162,6 +161,7 @@ class ToolUserManagerTest
     void shutDown_shouldCancelAllScheduledTimeouts()
     {
         // setup
+        stubDefaultScheduler();
         final IPlayer player1 = newPlayer(UUID.randomUUID());
         final IPlayer player2 = newPlayer(UUID.randomUUID());
         final ToolUser toolUser1 = newToolUser(player1, true);
@@ -187,23 +187,24 @@ class ToolUserManagerTest
     void shutDown_shouldAbortSessionsRegisteredDuringShutdownAndAllowRegistrationAfterInitialize()
     {
         // setup
+        stubDefaultScheduler();
         final UUID firstUuid = UUID.randomUUID();
         final UUID secondUuid = UUID.randomUUID();
         final UUID thirdUuid = UUID.randomUUID();
         final IPlayer firstPlayer = newPlayer(firstUuid);
-        final IPlayer secondPlayer = newPlayer(secondUuid);
+        final IPlayer secondPlayer = newNamedPlayer(secondUuid);
         final IPlayer thirdPlayer = newPlayer(thirdUuid);
 
         final AtomicBoolean firstActive = new AtomicBoolean(true);
         final AtomicBoolean secondActive = new AtomicBoolean(true);
         final AtomicBoolean thirdActive = new AtomicBoolean(true);
-        final ToolUser second = newStatefulToolUser(secondPlayer, secondActive);
-        final ToolUser third = newStatefulToolUser(thirdPlayer, thirdActive);
+        final ToolUser second = newSynchronizedToolUser(secondPlayer, secondActive, true);
+        final ToolUser third = newSynchronizedToolUser(thirdPlayer, thirdActive, false);
 
         final ToolUser first = mock();
-        lenient().when(first.getPlayer()).thenReturn(firstPlayer);
-        lenient().when(first.isActive()).thenAnswer(inv -> firstActive.get());
-        lenient().doAnswer(inv ->
+        when(first.getPlayer()).thenReturn(firstPlayer);
+        when(first.isActive()).thenAnswer(inv -> firstActive.get());
+        doAnswer(inv ->
         {
             if (firstActive.getAndSet(false))
             {
@@ -245,27 +246,19 @@ class ToolUserManagerTest
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final AtomicBoolean active = new AtomicBoolean(true);
-        final ToolUser toolUser = newStatefulToolUser(player, active);
+        final ToolUser toolUser = newSynchronizedToolUser(player, active, true);
 
         final CountDownLatch schedulingEntered = new CountDownLatch(1);
         final CountDownLatch allowScheduleReturn = new CountDownLatch(1);
-        final FakeScheduledTask detachedTask = new FakeScheduledTask(() ->
-        {
-        });
+        final AtomicReference<FakeScheduledTask> detachedTask = new AtomicReference<>();
 
         when(executor.runSyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
         {
             schedulingEntered.countDown();
             assertThat(allowScheduleReturn.await(3, TimeUnit.SECONDS)).isTrue();
-            return new FakeScheduledTask(invocation.getArgument(0))
-            {
-                @Override
-                public void cancel()
-                {
-                    super.cancel();
-                    detachedTask.cancel();
-                }
-            };
+            final FakeScheduledTask task = new FakeScheduledTask(invocation.getArgument(0));
+            detachedTask.set(task);
+            return task;
         });
 
         toolUserManager.registerToolUser(toolUser);
@@ -284,7 +277,8 @@ class ToolUserManagerTest
         }
 
         // verify
-        assertThat(detachedTask.isCancelled()).isTrue();
+        assertThat(detachedTask.get()).isNotNull();
+        assertThat(detachedTask.get().isCancelled()).isTrue();
         assertThat(toolUserManager.isToolUser(playerUuid)).isFalse();
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(player, never()).sendError("creator.base.error.timed_out");
@@ -298,27 +292,19 @@ class ToolUserManagerTest
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final AtomicBoolean active = new AtomicBoolean(true);
-        final ToolUser toolUser = newStatefulToolUser(player, active);
+        final ToolUser toolUser = newSynchronizedToolUser(player, active, false);
 
         final CountDownLatch schedulingEntered = new CountDownLatch(1);
         final CountDownLatch allowScheduleReturn = new CountDownLatch(1);
-        final FakeScheduledTask detachedTask = new FakeScheduledTask(() ->
-        {
-        });
+        final AtomicReference<FakeScheduledTask> detachedTask = new AtomicReference<>();
 
         when(executor.runSyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
         {
             schedulingEntered.countDown();
             assertThat(allowScheduleReturn.await(3, TimeUnit.SECONDS)).isTrue();
-            return new FakeScheduledTask(invocation.getArgument(0))
-            {
-                @Override
-                public void cancel()
-                {
-                    super.cancel();
-                    detachedTask.cancel();
-                }
-            };
+            final FakeScheduledTask task = new FakeScheduledTask(invocation.getArgument(0));
+            detachedTask.set(task);
+            return task;
         });
 
         toolUserManager.registerToolUser(toolUser);
@@ -344,7 +330,8 @@ class ToolUserManagerTest
         }
 
         // verify
-        assertThat(detachedTask.isCancelled()).isTrue();
+        assertThat(detachedTask.get()).isNotNull();
+        assertThat(detachedTask.get().isCancelled()).isTrue();
         assertThat(toolUserManager.isToolUser(playerUuid)).isFalse();
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(player, never()).sendError("creator.base.error.timed_out");
@@ -354,12 +341,13 @@ class ToolUserManagerTest
     void startToolUser_shouldRunTimeoutOnceAndIgnoreLateCallbackAgainstReplacement()
     {
         // setup
+        stubDefaultScheduler();
         final UUID playerUuid = UUID.randomUUID();
         final IPlayer player = newPlayer(playerUuid);
         final AtomicBoolean firstActive = new AtomicBoolean(true);
-        final ToolUser first = newStatefulToolUser(player, firstActive);
+        final ToolUser first = newSynchronizedToolUser(player, firstActive, true);
         final AtomicBoolean secondActive = new AtomicBoolean(true);
-        final ToolUser second = newStatefulToolUser(player, secondActive);
+        final ToolUser second = newSynchronizedToolUser(player, secondActive, false);
 
         toolUserManager.registerToolUser(first);
         toolUserManager.startToolUser(first, 1_000);
@@ -384,8 +372,8 @@ class ToolUserManagerTest
     void startToolUser_shouldIgnoreInactiveToolUser(LogCaptor logCaptor)
     {
         // setup
-        final IPlayer player = newPlayer(UUID.randomUUID());
-        final ToolUser toolUser = newToolUser(player, false);
+        final ToolUser toolUser = mock();
+        when(toolUser.isActive()).thenReturn(false);
 
         // execute
         toolUserManager.startToolUser(toolUser, 1_000);
@@ -396,47 +384,66 @@ class ToolUserManagerTest
         verify(executor, never()).runSyncLater(any(Runnable.class), anyLong());
     }
 
+    private void stubDefaultScheduler()
+    {
+        when(executor.runSyncLater(any(Runnable.class), anyLong())).thenAnswer(invocation ->
+        {
+            final FakeScheduledTask task = new FakeScheduledTask(invocation.getArgument(0));
+            scheduledTasks.add(task);
+            return task;
+        });
+    }
+
     private IPlayer newPlayer(UUID uuid)
     {
         final IPlayer player = mock();
-        lenient().when(player.getUUID()).thenReturn(uuid);
-        lenient().when(player.getName()).thenReturn("Player-" + uuid);
+        when(player.getUUID()).thenReturn(uuid);
+        return player;
+    }
+
+    private IPlayer newNamedPlayer(UUID uuid)
+    {
+        final IPlayer player = newPlayer(uuid);
+        when(player.getName()).thenReturn("Player-" + uuid);
         return player;
     }
 
     private ToolUser newToolUser(IPlayer player, boolean active)
     {
         final ToolUser toolUser = mock();
-        lenient().when(toolUser.getPlayer()).thenReturn(player);
-        lenient().when(toolUser.isActive()).thenReturn(active);
+        when(toolUser.getPlayer()).thenReturn(player);
+        when(toolUser.isActive()).thenReturn(active);
         return toolUser;
     }
 
-    private ToolUser newStatefulToolUser(IPlayer player, AtomicBoolean active)
+    private ToolUser newSynchronizedToolUser(IPlayer player, AtomicBoolean active, boolean stubAbort)
     {
         final ToolUser toolUser = mock();
-        lenient().when(toolUser.getPlayer()).thenReturn(player);
-        lenient().when(toolUser.isActive()).thenAnswer(invocation ->
+        when(toolUser.getPlayer()).thenReturn(player);
+        when(toolUser.isActive()).thenAnswer(invocation ->
         {
             synchronized (toolUser)
             {
                 return active.get();
             }
         });
-        lenient().doAnswer(invocation ->
+        if (stubAbort)
         {
-            synchronized (toolUser)
+            doAnswer(invocation ->
             {
-                if (!active.getAndSet(false))
-                    return null;
-                toolUserManager.abortToolUser(toolUser);
-            }
-            return null;
-        }).when(toolUser).abort();
+                synchronized (toolUser)
+                {
+                    if (!active.getAndSet(false))
+                        return null;
+                    toolUserManager.abortToolUser(toolUser);
+                }
+                return null;
+            }).when(toolUser).abort();
+        }
         return toolUser;
     }
 
-    private static class FakeScheduledTask implements IScheduledTask
+    private static final class FakeScheduledTask implements IScheduledTask
     {
         private final Runnable action;
         private final AtomicInteger cancelCalls = new AtomicInteger(0);
