@@ -1,6 +1,7 @@
 package nl.pim16aap2.animatedarchitecture.core.managers;
 
 import com.google.common.flogger.StackSize;
+import com.google.errorprone.annotations.concurrent.GuardedBy;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import lombok.CustomLog;
@@ -12,12 +13,12 @@ import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -27,6 +28,11 @@ import java.util.concurrent.atomic.AtomicReference;
 @CustomLog
 public final class ToolUserManager extends Restartable
 {
+    private final Object lifecycleLock = new Object();
+
+    @GuardedBy("lifecycleLock")
+    private boolean isShutDown = false;
+
     private final Map<UUID, ToolUserEntry> toolUsers = new ConcurrentHashMap<>();
     private final IExecutor executor;
 
@@ -39,6 +45,15 @@ public final class ToolUserManager extends Restartable
         this.executor = executor;
     }
 
+    @Override
+    public void initialize()
+    {
+        synchronized (lifecycleLock)
+        {
+            isShutDown = false;
+        }
+    }
+
     /**
      * Registers a {@link ToolUser} for a player.
      *
@@ -47,13 +62,30 @@ public final class ToolUserManager extends Restartable
      */
     public void registerToolUser(ToolUser toolUser)
     {
-        final @Nullable ToolUserEntry replaced =
-            toolUsers.put(toolUser.getPlayer().getUUID(), new ToolUserEntry(toolUser, null));
+        final UUID playerUuid = toolUser.getPlayer().getUUID();
+        final boolean rejected;
+        final @Nullable ToolUserEntry replaced;
+        synchronized (lifecycleLock)
+        {
+            rejected = isShutDown;
+            replaced = rejected ? null : toolUsers.put(playerUuid, new ToolUserEntry(toolUser, null));
+        }
+
+        if (rejected)
+        {
+            log.atDebug().log(
+                "Rejecting ToolUser registration for user %s (%s) because ToolUserManager is shut down.",
+                toolUser.getPlayer().getName(),
+                playerUuid
+            );
+            abortEntry(toolUser, null);
+            return;
+        }
 
         if (replaced != null)
         {
             log.atInfo().log("Aborting previous ToolUser for user: %s (%s) because a new ToolUser was initiated!",
-                toolUser.getPlayer().getName(), toolUser.getPlayer().getUUID());
+                toolUser.getPlayer().getName(), playerUuid);
             abortEntry(replaced);
         }
     }
@@ -141,23 +173,23 @@ public final class ToolUserManager extends Restartable
     @Override
     public void shutDown()
     {
-        for (final UUID uuid : List.copyOf(toolUsers.keySet()))
+        final List<ToolUserEntry> drained = new ArrayList<>();
+        synchronized (lifecycleLock)
         {
-            final @Nullable ToolUserEntry removed = toolUsers.remove(uuid);
-            if (removed != null)
-                abortEntry(removed);
+            isShutDown = true;
+            for (final UUID uuid : List.copyOf(toolUsers.keySet()))
+            {
+                final @Nullable ToolUserEntry removed = toolUsers.remove(uuid);
+                if (removed != null)
+                    drained.add(removed);
+            }
         }
 
-        if (!toolUsers.isEmpty())
-        {
-            log.atError().withStackTrace(StackSize.FULL).log("Failed to properly remove ToolUsers!");
-            toolUsers.forEach((uuid, entry) ->
-            {
-                log.atError().log("Failed to abort ToolUser for user: %s", uuid);
-                cancelTimeoutTask(entry.timeoutTask());
-            });
-            toolUsers.clear();
-        }
+        for (final ToolUserEntry entry : drained)
+            cancelTimeoutTask(entry.timeoutTask());
+
+        for (final ToolUserEntry entry : drained)
+            abortEntry(entry.toolUser(), null);
     }
 
     /**
@@ -189,16 +221,14 @@ public final class ToolUserManager extends Restartable
 
         if (existing.timeoutTask() != null)
         {
-            log.atError().withStackTrace(StackSize.FULL).log(
-                "Trying to create a timer for a tool user even though it already has one! Aborting...");
-            abortToolUser(toolUser);
+            abortDuplicateTimer(toolUser);
             return;
         }
 
         final IScheduledTask timeoutTask = executor.runSyncLater(() -> handleTimeout(toolUser), time);
 
-        final AtomicBoolean attached = new AtomicBoolean(false);
-        final AtomicBoolean alreadyHasTimer = new AtomicBoolean(false);
+        final AtomicReference<TimerAttachmentResult> result =
+            new AtomicReference<>(TimerAttachmentResult.NOT_ACTIVE_REGISTRATION);
         toolUsers.computeIfPresent(playerUuid, (uuid, entry) ->
         {
             if (entry.toolUser() != toolUser) //NOPMD - Intentional reference comparison
@@ -206,23 +236,19 @@ public final class ToolUserManager extends Restartable
 
             if (entry.timeoutTask() != null)
             {
-                alreadyHasTimer.set(true);
+                result.set(TimerAttachmentResult.ALREADY_HAS_TIMER);
                 return entry;
             }
 
-            attached.set(true);
+            result.set(TimerAttachmentResult.ATTACHED);
             return new ToolUserEntry(toolUser, timeoutTask);
         });
 
-        if (!attached.get())
+        if (result.get() != TimerAttachmentResult.ATTACHED)
         {
             timeoutTask.cancel();
-            if (alreadyHasTimer.get())
-            {
-                log.atError().withStackTrace(StackSize.FULL).log(
-                    "Trying to create a timer for a tool user even though it already has one! Aborting...");
-                abortToolUser(toolUser);
-            }
+            if (result.get() == TimerAttachmentResult.ALREADY_HAS_TIMER)
+                abortDuplicateTimer(toolUser);
         }
     }
 
@@ -254,6 +280,13 @@ public final class ToolUserManager extends Restartable
             abortEntry(toolUser, null);
         else
             abortEntry(removedEntry);
+    }
+
+    private void abortDuplicateTimer(ToolUser toolUser)
+    {
+        log.atError().withStackTrace(StackSize.FULL).log(
+            "Trying to create a timer for a tool user even though it already has one! Aborting...");
+        abortToolUser(toolUser);
     }
 
     private void handleTimeout(ToolUser toolUser)
@@ -329,6 +362,13 @@ public final class ToolUserManager extends Restartable
     {
         if (timeoutTask != null)
             timeoutTask.cancel();
+    }
+
+    private enum TimerAttachmentResult
+    {
+        ATTACHED,
+        ALREADY_HAS_TIMER,
+        NOT_ACTIVE_REGISTRATION
     }
 
     private record ToolUserEntry(ToolUser toolUser, @Nullable IScheduledTask timeoutTask)

@@ -184,6 +184,60 @@ class ToolUserManagerTest
     }
 
     @Test
+    void shutDown_shouldAbortSessionsRegisteredDuringShutdownAndAllowRegistrationAfterInitialize()
+    {
+        // setup
+        final UUID firstUuid = UUID.randomUUID();
+        final UUID secondUuid = UUID.randomUUID();
+        final UUID thirdUuid = UUID.randomUUID();
+        final IPlayer firstPlayer = newPlayer(firstUuid);
+        final IPlayer secondPlayer = newPlayer(secondUuid);
+        final IPlayer thirdPlayer = newPlayer(thirdUuid);
+
+        final AtomicBoolean firstActive = new AtomicBoolean(true);
+        final AtomicBoolean secondActive = new AtomicBoolean(true);
+        final AtomicBoolean thirdActive = new AtomicBoolean(true);
+        final ToolUser second = newStatefulToolUser(secondPlayer, secondActive);
+        final ToolUser third = newStatefulToolUser(thirdPlayer, thirdActive);
+
+        final ToolUser first = mock();
+        lenient().when(first.getPlayer()).thenReturn(firstPlayer);
+        lenient().when(first.isActive()).thenAnswer(inv -> firstActive.get());
+        lenient().doAnswer(inv ->
+        {
+            if (firstActive.getAndSet(false))
+            {
+                // Simulate an async command registering a new ToolUser while shutDown() is aborting existing ones.
+                toolUserManager.registerToolUser(second);
+                toolUserManager.startToolUser(second, 1_000);
+            }
+            return null;
+        }).when(first).abort();
+
+        toolUserManager.registerToolUser(first);
+        toolUserManager.startToolUser(first, 1_000);
+
+        // execute
+        toolUserManager.shutDown();
+
+        // verify - neither first nor second remains registered or active, and no uncancelled timer survives
+        assertThat(toolUserManager.isToolUser(firstUuid)).isFalse();
+        assertThat(toolUserManager.isToolUser(secondUuid)).isFalse();
+        assertThat(firstActive.get()).isFalse();
+        assertThat(secondActive.get()).isFalse();
+        assertThat(scheduledTasks).allSatisfy(task -> assertThat(task.isCancelled()).isTrue());
+
+        // execute - initialize re-enables registrations after restart
+        toolUserManager.initialize();
+        toolUserManager.registerToolUser(third);
+        toolUserManager.startToolUser(third, 1_000);
+
+        // verify
+        assertThat(toolUserManager.getToolUser(thirdUuid)).contains(third);
+        assertThat(thirdActive.get()).isTrue();
+    }
+
+    @Test
     void startToolUser_shouldCancelDetachedHandleWhenCancelledBeforePublication(LogCaptor logCaptor)
         throws Exception
     {
