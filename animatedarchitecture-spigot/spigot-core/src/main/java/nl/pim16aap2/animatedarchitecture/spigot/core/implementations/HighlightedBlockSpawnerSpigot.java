@@ -175,13 +175,16 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
 
     private void clearBlock(TrackedHighlightedBlock block, boolean cancelTask)
     {
-        final @Nullable IScheduledTask task = spawnedBlocks.remove(block);
-        if (task == null)
+        executor.assertMainThread("Highlighted blocks must be killed on the main thread!");
+        if (!spawnedBlocks.containsKey(block))
             return;
 
-        if (cancelTask)
-            task.cancel();
+        // Kill before removing so a failure leaves the entry and expiry task intact for retry or shutdown cleanup.
         block.killDelegate();
+
+        final @Nullable IScheduledTask removed = spawnedBlocks.remove(block);
+        if (removed != null && cancelTask)
+            removed.cancel();
     }
 
     /**
@@ -252,7 +255,7 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
         @Override
         public void kill()
         {
-            clearBlock(this, true);
+            executor.runOnMainThread(() -> clearBlock(this, true));
         }
 
         @Override

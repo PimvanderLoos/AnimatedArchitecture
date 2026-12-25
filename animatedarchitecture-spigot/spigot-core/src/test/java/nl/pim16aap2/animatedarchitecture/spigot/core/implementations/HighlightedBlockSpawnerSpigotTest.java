@@ -41,16 +41,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -93,6 +99,7 @@ class HighlightedBlockSpawnerSpigotTest
     private ExecutorSpigot executor;
     private HighlightedBlockSpawnerSpigot spawner;
     private List<ScheduledEntry> scheduledTasks;
+    private List<Runnable> mainThreadQueue;
     private IPlayer player;
     private IWorld world;
 
@@ -108,6 +115,7 @@ class HighlightedBlockSpawnerSpigotTest
         when(scoreboard.getTeam(anyString())).thenAnswer(invocation -> mock(Team.class));
 
         scheduledTasks = new ArrayList<>();
+        mainThreadQueue = new ArrayList<>();
         lenient().when(scheduler.runTaskLater(any(Plugin.class), any(Runnable.class), anyLong())).thenAnswer(inv ->
         {
             final Runnable runnable = inv.getArgument(1);
@@ -120,6 +128,11 @@ class HighlightedBlockSpawnerSpigotTest
             }).when(bukkitTask).cancel();
             scheduledTasks.add(new ScheduledEntry(runnable, cancelled));
             return bukkitTask;
+        });
+        lenient().when(scheduler.scheduleSyncDelayedTask(any(Plugin.class), any(Runnable.class))).thenAnswer(inv ->
+        {
+            mainThreadQueue.add(inv.getArgument(1));
+            return mainThreadQueue.size();
         });
 
         final UUID playerUuid = UUID.randomUUID();
@@ -203,6 +216,71 @@ class HighlightedBlockSpawnerSpigotTest
         assertThat(logCaptor.getErrorLogs()).isEmpty();
         verify(timedEntity, times(1)).remove();
         verify(untimedEntity, times(1)).remove();
+    }
+
+    @Test
+    void kill_shouldScheduleMainThreadCleanupWhenCalledOffMainThread()
+        throws Exception
+    {
+        // setup
+        final BlockDisplay entity = mockBlockDisplay();
+        when(bukkitWorld.spawn(any(Location.class), eq(BlockDisplay.class))).thenReturn(entity);
+
+        final IHighlightedBlock timedBlock = spawner
+            .spawnHighlightedBlock(player, world, Duration.ofSeconds(5), ORIGIN, Color.RED)
+            .orElseThrow();
+
+        // execute - calling kill() off-thread must not orphan the highlight or throw
+        try (ExecutorService pool = Executors.newSingleThreadExecutor())
+        {
+            pool.submit(() ->
+            {
+                try (MockedStatic<Bukkit> asyncBukkit = mockStatic(Bukkit.class))
+                {
+                    asyncBukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+                    timedBlock.kill();
+                }
+            }).get(3, TimeUnit.SECONDS);
+        }
+
+        // verify - cleanup was queued for the main thread; running it removes the block and cancels expiry
+        assertThat(mainThreadQueue).hasSize(1);
+        assertThat(scheduledTasks.getFirst().cancelled().get()).isFalse();
+        verify(entity, never()).remove();
+
+        mainThreadQueue.removeFirst().run();
+        advancePendingTasks();
+
+        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        verify(entity, times(1)).remove();
+    }
+
+    @Test
+    void kill_shouldPreserveCleanupWhenDelegateKillThrows()
+    {
+        // setup
+        final BlockDisplay entity = mockBlockDisplay();
+        doThrow(new IllegalStateException("remove failed"))
+            .doNothing()
+            .when(entity).remove();
+        when(bukkitWorld.spawn(any(Location.class), eq(BlockDisplay.class))).thenReturn(entity);
+
+        final IHighlightedBlock timedBlock = spawner
+            .spawnHighlightedBlock(player, world, Duration.ofSeconds(5), ORIGIN, Color.RED)
+            .orElseThrow();
+
+        // execute - first kill fails, second attempt / shutdown must still be able to clean up
+        assertThatThrownBy(timedBlock::kill)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("remove failed");
+        assertThat(scheduledTasks.getFirst().cancelled().get()).isFalse();
+
+        spawner.shutDown();
+        advancePendingTasks();
+
+        // verify
+        assertThat(scheduledTasks.getFirst().cancelled().get()).isTrue();
+        verify(entity, times(2)).remove();
     }
 
     @Test
