@@ -174,6 +174,42 @@ class HighlightedBlockSpawnerSpigotTest
     }
 
     @Test
+    void shutDown_shouldIsolateFailuresCancelAllTasksAndResetScoreboard(LogCaptor logCaptor)
+    {
+        // setup
+        final BlockDisplay failingEntity = mockBlockDisplay();
+        final BlockDisplay healthyEntity = mockBlockDisplay();
+        doThrow(new IllegalStateException("remove failed"))
+            .doNothing()
+            .when(failingEntity).remove();
+        when(bukkitWorld.spawn(any(Location.class), eq(BlockDisplay.class)))
+            .thenReturn(failingEntity, healthyEntity);
+
+        final IHighlightedBlock failingBlock = spawner
+            .spawnHighlightedBlock(player, world, Duration.ofSeconds(5), ORIGIN, Color.RED)
+            .orElseThrow();
+        assertThat(spawner.spawnHighlightedBlock(player, world, Duration.ofSeconds(5), ORIGIN, Color.BLUE))
+            .isPresent();
+
+        // execute - first block fails during shutdown, but second block, all tasks, and scoreboard reset still finish
+        spawner.shutDown();
+        advancePendingTasks();
+
+        // verify
+        assertThat(scheduledTasks).hasSize(2);
+        assertThat(scheduledTasks).allSatisfy(entry -> assertThat(entry.task().isCancelled()).isTrue());
+        verify(failingEntity, times(1)).remove();
+        verify(healthyEntity, times(1)).remove();
+        assertThat(logCaptor.getErrorLogs())
+            .anyMatch(msg -> msg.contains("Failed to remove highlighted block during shutdown!"));
+        assertThat(spawner.spawnHighlightedBlock(player, world, Duration.ofSeconds(5), ORIGIN, Color.GREEN)).isEmpty();
+
+        // Failed block remains tracked so a later retry can still remove it.
+        failingBlock.kill();
+        verify(failingEntity, times(2)).remove();
+    }
+
+    @Test
     void kill_shouldCancelScheduledTaskAndPreventDoubleKillOnShutDown(LogCaptor logCaptor)
     {
         // setup

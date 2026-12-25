@@ -229,18 +229,39 @@ public class HighlightedBlockSpawnerSpigot extends HighlightedBlockSpawner imple
     @Override
     public synchronized void shutDown()
     {
-        teams.forEach((color, team) -> team.unregister());
-        teams.clear();
+        try
+        {
+            teams.forEach((color, team) -> team.unregister());
+            teams.clear();
 
-        killAllSpawnedBlocks();
-
-        scoreboard = null;
+            killAllSpawnedBlocks();
+        }
+        finally
+        {
+            scoreboard = null;
+        }
     }
 
     private void killAllSpawnedBlocks()
     {
+        if (spawnedBlocks.isEmpty())
+            return;
+
+        executor.assertMainThread("Highlighted blocks must be killed on the main thread!");
         for (final TrackedHighlightedBlock block : List.copyOf(spawnedBlocks.keySet()))
-            clearBlock(block, true);
+        {
+            final @Nullable IScheduledTask task = spawnedBlocks.replace(block, NO_OP_TASK);
+            if (task != null)
+                task.cancel();
+            try
+            {
+                clearBlock(block, true);
+            }
+            catch (Exception e)
+            {
+                log.atError().withCause(e).log("Failed to remove highlighted block during shutdown!");
+            }
+        }
     }
 
     private final class TrackedHighlightedBlock implements IHighlightedBlock
