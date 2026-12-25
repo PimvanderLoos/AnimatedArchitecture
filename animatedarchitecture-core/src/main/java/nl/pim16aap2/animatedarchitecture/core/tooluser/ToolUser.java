@@ -246,13 +246,14 @@ public abstract class ToolUser
             return cleanup;
         active = false;
         playerHasTool = false;
-        cleanup = animatedArchitectureToolUtil.removeTool(this)
-            .toCompletableFuture().copy()
+        // The manager calls abort() again. Publish a shared result even if removal throws synchronously.
+        cleanup = CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.removeTool(this))
             .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
-            .whenComplete((ignored, failure) ->
+            .exceptionally(failure ->
             {
-                if (failure != null)
-                    log.atError().withCause(failure).log("Failed to remove tool for player %s", player.getUUID());
+                log.atError().withCause(failure).log("Failed to remove tool for player %s", player.getUUID());
+                return null;
             }).minimalCompletionStage();
         toolUserManager.abortToolUser(this);
         return cleanup;

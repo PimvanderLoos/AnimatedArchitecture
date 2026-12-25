@@ -186,6 +186,30 @@ class CreatorPortcullisTest extends CreatorTestsUtil
     }
 
     @Test
+    void confirm_shouldSucceedOnceWhenRemovalFailsAfterCreation()
+    {
+        // setup
+        final var creator = startCreation();
+        setEconomyEnabled(false);
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(true, provideInput(MovementDirection.UP));
+        Assertions.assertEquals(true, provideInput(5));
+        final var removal = new CompletableFuture<Void>();
+        Mockito.when(animatedArchitectureToolUtil.removeTool(creator)).thenReturn(removal);
+
+        // execute
+        final var confirmation = creator.confirm("REVIEW_RESULT").toCompletableFuture();
+        Assertions.assertFalse(confirmation.isDone());
+        removal.completeExceptionally(new IllegalStateException("Inventory unavailable"));
+
+        // verify
+        Assertions.assertTrue(confirmation.join());
+        Assertions.assertFalse(creator.isActive());
+        Mockito.verify(databaseManager).addStructure(Mockito.any(), Mockito.eq(player));
+        Mockito.verify(animatedArchitectureToolUtil).removeTool(creator);
+    }
+
+    @Test
     void provideInput_shouldAllowRetryAndReviewBeforePayment()
     {
         // setup

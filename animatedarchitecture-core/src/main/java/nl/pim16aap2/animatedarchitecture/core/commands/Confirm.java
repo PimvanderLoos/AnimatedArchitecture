@@ -8,6 +8,7 @@ import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.creator.Creator;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
@@ -48,6 +49,13 @@ public class Confirm extends BaseCommand
     protected boolean availableForNonPlayers()
     {
         return false;
+    }
+
+    @Override
+    int getDefaultTimeoutSeconds()
+    {
+        // The final step can still be waiting for bounded inventory cleanup after the action succeeded.
+        return super.getDefaultTimeoutSeconds() + Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS;
     }
 
     @Override

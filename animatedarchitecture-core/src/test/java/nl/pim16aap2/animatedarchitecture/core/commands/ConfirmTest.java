@@ -3,6 +3,7 @@ package nl.pim16aap2.animatedarchitecture.core.commands;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.managers.ToolUserManager;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.creator.Creator;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.testing.AssistedFactoryMocker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,13 @@ class ConfirmTest
 
         // verify
         verify(creator).confirm("REVIEW_RESULT");
+    }
+
+    @Test
+    void getDefaultTimeoutSeconds_shouldAllowForCleanupAfterConfirmation()
+    {
+        final var command = assistedFactoryMocker.getFactory().newConfirm(player);
+        assertThat(command.getDefaultTimeoutSeconds()).isEqualTo(2 * Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS);
     }
 
     @Test
