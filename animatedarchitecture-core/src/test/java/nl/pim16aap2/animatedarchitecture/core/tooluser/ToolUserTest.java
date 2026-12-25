@@ -5,9 +5,12 @@ import nl.pim16aap2.animatedarchitecture.core.UnitTestUtil;
 import nl.pim16aap2.animatedarchitecture.core.animation.StructureActivityManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IAnimatedArchitectureToolUtil;
 import nl.pim16aap2.animatedarchitecture.core.api.IEconomyManager;
+import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.api.IProtectionHookManager;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.factories.ITextFactory;
+import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
 import nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory;
 import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
 import nl.pim16aap2.animatedarchitecture.core.localization.PersonalizedLocalizer;
@@ -21,6 +24,7 @@ import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutor
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorBoolean;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorVoid;
 import nl.pim16aap2.testing.AssistedFactoryMocker;
+import nl.pim16aap2.testing.MockInjector;
 import nl.pim16aap2.testing.annotations.WithLogCapture;
 import nl.pim16aap2.util.reflection.ReflectionBuilder;
 import org.junit.jupiter.api.Assertions;
@@ -38,13 +42,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static nl.pim16aap2.testing.assertions.LogCaptorAssert.assertThatLogCaptor;
 import static org.assertj.core.api.Assertions.*;
@@ -77,7 +85,7 @@ public class ToolUserTest
     @BeforeEach
     void init()
     {
-        when(player.newText()).thenReturn(ITextFactory.getSimpleTextFactory().newText());
+        lenient().when(player.newText()).thenReturn(ITextFactory.getSimpleTextFactory().newText());
 
         stepFactory = new AssistedFactoryMocker<>(
             Step.Factory.class,
@@ -142,6 +150,119 @@ public class ToolUserTest
         Assertions.assertEquals(stepCount, values.size());
         for (int idx = 0; idx < stepCount; idx++)
             Assertions.assertEquals(idx, values.get(idx));
+    }
+
+    @Test
+    void init_shouldSkipPrepareSessionWhenRejectedDuringShutdown()
+    {
+        // setup
+        final UUID playerUuid = UUID.randomUUID();
+        final ToolUserManager realManager = new MockInjector<>(ToolUserManager.class).createInstance();
+        realManager.shutDown();
+        when(player.getUUID()).thenReturn(playerUuid);
+        when(player.getName()).thenReturn("ShutdownPlayer");
+        final ToolUser.Context shutdownContext = new ToolUser.Context(
+            context.getStructureBuilder(),
+            realManager,
+            context.getDatabaseManager(),
+            context.getLimitsManager(),
+            context.getEconomyManager(),
+            context.getProtectionHookManager(),
+            context.getAnimatedArchitectureToolUtil(),
+            context.getStructureAnimationRequestBuilder(),
+            context.getStructureActivityManager(),
+            context.getCommandFactory(),
+            stepFactory,
+            context.getConfig()
+        );
+        final AtomicBoolean prepareSessionCalled = new AtomicBoolean(false);
+
+        // execute
+        final ToolUser toolUser = new TestToolUser(shutdownContext, player, prepareSessionCalled);
+
+        // verify
+        assertThat(toolUser.isActive()).isFalse();
+        assertThat(prepareSessionCalled.get()).isFalse();
+        assertThat(toolUser.getInitialization().toCompletableFuture()).isCompletedWithValue(null);
+        assertThat(realManager.isToolUser(playerUuid)).isFalse();
+        verify(player).sendError("creator.base.error.creation_cancelled");
+    }
+
+    @Test
+    void timeout_shouldPreserveReplacementToolWhenReplacementRegistersBeforeOldAbort()
+    {
+        // setup
+        final UUID playerUuid = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(playerUuid);
+
+        final Set<UUID> inventoryToolIds = ConcurrentHashMap.newKeySet();
+        final IAnimatedArchitectureToolUtil toolUtil = mock();
+        when(toolUtil.giveToPlayer(any(ToolUser.class), anyString(), anyString())).thenAnswer(inv ->
+        {
+            inventoryToolIds.add(((ToolUser) inv.getArgument(0)).getToolId());
+            return CompletableFuture.completedStage(null);
+        });
+        when(toolUtil.removeTool(any(ToolUser.class))).thenAnswer(inv ->
+        {
+            inventoryToolIds.remove(((ToolUser) inv.getArgument(0)).getToolId());
+            return CompletableFuture.completedStage(null);
+        });
+
+        final AtomicReference<Runnable> timeoutCallback = new AtomicReference<>();
+        final IExecutor realExecutor = mock();
+        when(realExecutor.runSyncLater(any(Runnable.class), anyLong())).thenAnswer(inv ->
+        {
+            timeoutCallback.set(inv.getArgument(0));
+            return (IScheduledTask) () ->
+            {
+            };
+        });
+
+        final ToolUserManager realManager = new MockInjector<>(ToolUserManager.class)
+            .createInstance(mock(RestartableHolder.class), realExecutor);
+        final ToolUser.Context sharedContext = new ToolUser.Context(
+            context.getStructureBuilder(),
+            realManager,
+            context.getDatabaseManager(),
+            context.getLimitsManager(),
+            context.getEconomyManager(),
+            context.getProtectionHookManager(),
+            toolUtil,
+            context.getStructureAnimationRequestBuilder(),
+            context.getStructureActivityManager(),
+            context.getCommandFactory(),
+            stepFactory,
+            context.getConfig()
+        );
+
+        final TestToolUser first = new TestToolUser(sharedContext, player, new AtomicBoolean(false), true);
+        first.getInitialization().toCompletableFuture().join();
+        realManager.startToolUser(first, 1_000);
+        final Runnable firstTimeout = timeoutCallback.get();
+
+        // When first's timeout notifies the player (after removing first, before first.abort()),
+        // register a replacement session and deliver its tool.
+        final AtomicReference<TestToolUser> secondRef = new AtomicReference<>();
+        doAnswer(inv ->
+        {
+            final TestToolUser second = new TestToolUser(sharedContext, player, new AtomicBoolean(false), true);
+            second.getInitialization().toCompletableFuture().join();
+            realManager.startToolUser(second, 1_000);
+            secondRef.set(second);
+            return null;
+        }).when(player).sendError("creator.base.error.timed_out");
+
+        // execute
+        firstTimeout.run();
+
+        // verify
+        final TestToolUser second = secondRef.get();
+        assertThat(second).isNotNull();
+        assertThat(first.isActive()).isFalse();
+        assertThat(second.isActive()).isTrue();
+        assertThat(second.playerHasTool()).isTrue();
+        assertThat(realManager.getToolUser(playerUuid)).contains(second);
+        assertThat(inventoryToolIds).containsExactly(second.getToolId());
     }
 
     @Test
@@ -353,17 +474,42 @@ public class ToolUserTest
     private static class TestToolUser extends ToolUser
     {
         private final List<Integer> values = Collections.synchronizedList(new ArrayList<>());
+        private final AtomicBoolean prepareSessionCalled;
+        private final boolean deliverToolInPrepare;
 
         public TestToolUser(Context context, IPlayer player)
         {
+            this(context, player, new AtomicBoolean(false), false);
+        }
+
+        TestToolUser(Context context, IPlayer player, AtomicBoolean prepareSessionCalled)
+        {
+            this(context, player, prepareSessionCalled, false);
+        }
+
+        TestToolUser(Context context, IPlayer player, AtomicBoolean prepareSessionCalled, boolean deliverToolInPrepare)
+        {
             super(context, player);
+            this.prepareSessionCalled = prepareSessionCalled;
+            this.deliverToolInPrepare = deliverToolInPrepare;
             init();
         }
 
         TestToolUser(Context context, IPlayer player, Duration inputProcessingTimeout)
         {
             super(context, player, inputProcessingTimeout);
+            this.prepareSessionCalled = new AtomicBoolean(false);
+            this.deliverToolInPrepare = false;
             init();
+        }
+
+        @Override
+        protected CompletableFuture<Void> prepareSession()
+        {
+            prepareSessionCalled.set(true);
+            if (deliverToolInPrepare)
+                return giveTool("tool.name", "tool.lore", getPlayer().newText());
+            return super.prepareSession();
         }
 
         @Override
