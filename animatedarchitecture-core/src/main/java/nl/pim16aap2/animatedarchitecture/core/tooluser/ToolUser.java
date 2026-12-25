@@ -196,6 +196,8 @@ public abstract class ToolUser
         initialization = runWithLock(() ->
         {
             toolUserManager.registerToolUser(this);
+            if (!isActive())
+                return CompletableFuture.completedFuture(null);
             return CompletableFuture.completedFuture(null).thenCompose(ignored -> prepareSession());
         })
             .whenComplete((ignored, failure) ->

@@ -6,6 +6,7 @@ import jakarta.inject.Singleton;
 import lombok.CustomLog;
 import lombok.experimental.ExtensionMethod;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
+import nl.pim16aap2.animatedarchitecture.core.api.IScheduledTask;
 import nl.pim16aap2.animatedarchitecture.core.api.debugging.IDebuggable;
 import nl.pim16aap2.animatedarchitecture.core.api.restartable.IRestartable;
 import nl.pim16aap2.animatedarchitecture.core.api.restartable.RestartableHolder;
@@ -13,8 +14,8 @@ import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
-import java.util.TimerTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -95,16 +96,17 @@ public final class ExecutorSpigot implements IExecutor, IRestartable, IDebuggabl
     }
 
     @Override
-    public int runAsync(Runnable runnable)
+    public IScheduledTask runAsync(Runnable runnable)
     {
-        //noinspection deprecation
-        return Bukkit.getScheduler().scheduleAsyncDelayedTask(plugin, safeRunnable(runnable), 0);
+        final BukkitTask task = Bukkit.getScheduler().runTaskAsynchronously(plugin, safeRunnable(runnable));
+        return task::cancel;
     }
 
     @Override
-    public int runSync(Runnable runnable)
+    public IScheduledTask runSync(Runnable runnable)
     {
-        return Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, safeRunnable(runnable), 0);
+        final BukkitTask task = Bukkit.getScheduler().runTask(plugin, safeRunnable(runnable));
+        return task::cancel;
     }
 
     private static long toTicks(long milliseconds)
@@ -113,68 +115,35 @@ public final class ExecutorSpigot implements IExecutor, IRestartable, IDebuggabl
     }
 
     @Override
-    public int runAsyncRepeated(TimerTask timerTask, long delay, long period)
+    public IScheduledTask runAsyncRepeated(Runnable runnable, long delay, long period)
     {
-        // This is deprecated only because the name is supposedly confusing
-        // (one might read it as scheduling "a sync" task).
-        //noinspection deprecation
-        return Bukkit.getScheduler()
-            .scheduleAsyncRepeatingTask(plugin, safeTimerTask(timerTask), toTicks(delay), toTicks(period));
+        final BukkitTask task = Bukkit.getScheduler()
+            .runTaskTimerAsynchronously(plugin, safeRunnable(runnable), toTicks(delay), toTicks(period));
+        return task::cancel;
     }
 
     @Override
-    public int runAsyncRepeated(Runnable runnable, long delay, long period)
+    public IScheduledTask runSyncRepeated(Runnable runnable, long delay, long period)
     {
-        // This is deprecated only because the name is supposedly confusing
-        // (one might read it as scheduling "a sync" task).
-        //noinspection deprecation
-        return Bukkit.getScheduler()
-            .scheduleAsyncRepeatingTask(plugin, safeRunnable(runnable), toTicks(delay), toTicks(period));
+        final BukkitTask task = Bukkit.getScheduler()
+            .runTaskTimer(plugin, safeRunnable(runnable), toTicks(delay), toTicks(period));
+        return task::cancel;
     }
 
     @Override
-    public int runSyncRepeated(TimerTask timerTask, long delay, long period)
+    public IScheduledTask runAsyncLater(Runnable runnable, long delay)
     {
-        return Bukkit.getScheduler()
-            .scheduleSyncRepeatingTask(plugin, safeTimerTask(timerTask), toTicks(delay), toTicks(period));
+        final BukkitTask task = Bukkit.getScheduler()
+            .runTaskLaterAsynchronously(plugin, safeRunnable(runnable), toTicks(delay));
+        return task::cancel;
     }
 
     @Override
-    public int runSyncRepeated(Runnable runnable, long delay, long period)
+    public IScheduledTask runSyncLater(Runnable runnable, long delay)
     {
-        return Bukkit.getScheduler()
-            .scheduleSyncRepeatingTask(plugin, safeRunnable(runnable), toTicks(delay), toTicks(period));
-    }
-
-    @Override
-    public void runAsyncLater(TimerTask timerTask, long delay)
-    {
-        Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, safeTimerTask(timerTask), toTicks(delay));
-    }
-
-    @Override
-    public void runAsyncLater(Runnable runnable, long delay)
-    {
-        Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, safeRunnable(runnable), toTicks(delay));
-    }
-
-    @Override
-    public void runSyncLater(TimerTask timerTask, long delay)
-    {
-        Bukkit.getScheduler().runTaskLater(plugin, safeTimerTask(timerTask), toTicks(delay));
-    }
-
-    @Override
-    public void runSyncLater(Runnable runnable, long delay)
-    {
-        Bukkit.getScheduler().runTaskLater(plugin, safeRunnable(runnable), toTicks(delay));
-    }
-
-    @Override
-    public void cancel(TimerTask timerTask, int taskID)
-    {
-        timerTask.cancel();
-        Bukkit.getScheduler().cancelTask(taskID);
+        final BukkitTask task = Bukkit.getScheduler()
+            .runTaskLater(plugin, safeRunnable(runnable), toTicks(delay));
+        return task::cancel;
     }
 
     @Override
@@ -194,25 +163,6 @@ public final class ExecutorSpigot implements IExecutor, IRestartable, IDebuggabl
             catch (Exception e)
             {
                 log.atError().withCause(e).log("Encountered an exception while executing a runnable.");
-            }
-        };
-    }
-
-    private TimerTask safeTimerTask(TimerTask timerTask)
-    {
-        return new TimerTask()
-        {
-            @Override
-            public void run()
-            {
-                try
-                {
-                    timerTask.run();
-                }
-                catch (Exception e)
-                {
-                    log.atError().withCause(e).log("Encountered an exception while executing a timer task.");
-                }
             }
         };
     }
