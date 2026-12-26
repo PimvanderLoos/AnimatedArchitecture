@@ -249,6 +249,27 @@ public class Info extends StructureTargetCommand
             .append('\n');
     }
 
+    private void decorateChains(StructureSnapshot structure, Text text)
+    {
+        final var value = structure.getPropertyValue(Property.DRAWBRIDGE_CHAINS);
+        if (!value.isSet() || value.value() == null)
+            return;
+
+        final int chainCount = value.value().size();
+        final String cmd = getCommandSender().formatCommand(
+            config.primaryCommandName(),
+            "chain list %d",
+            structure.getUid()
+        );
+        final var argument = text.getTextArgumentFactory().clickable(
+            Integer.toString(chainCount),
+            cmd,
+            localizer.getMessage("commands.info.output.chains.hint")
+        );
+
+        text.append(localizer.getMessage("commands.info.output.chains"), TextType.INFO, argument).append('\n');
+    }
+
     /**
      * Decorates a property of the structure.
      *
@@ -262,7 +283,8 @@ public class Info extends StructureTargetCommand
     {
         // These properties are handled separately.
         if (propertyValuePair.property().equals(Property.OPEN_STATUS) ||
-            propertyValuePair.property().equals(Property.BLOCKS_TO_MOVE))
+            propertyValuePair.property().equals(Property.BLOCKS_TO_MOVE) ||
+            propertyValuePair.property().equals(Property.DRAWBRIDGE_CHAINS))
             return;
 
         text.append(
@@ -275,8 +297,8 @@ public class Info extends StructureTargetCommand
     /**
      * Decorates the properties of the structure.
      * <p>
-     * The properties that are handled separately are ignored (i.e. {@link Property#OPEN_STATUS} and
-     * {@link Property#BLOCKS_TO_MOVE}).
+     * The properties that are handled separately are ignored (i.e. {@link Property#OPEN_STATUS},
+     * {@link Property#BLOCKS_TO_MOVE}, and {@link Property#DRAWBRIDGE_CHAINS}).
      *
      * @param structure
      *     The structure to decorate the properties for.
@@ -316,6 +338,7 @@ public class Info extends StructureTargetCommand
         decorateLockedStatus(structure, output);
         decorateBlocksToMove(structure, output);
         decoratePowerBlock(structure, output);
+        decorateChains(structure, output);
 
         decorateProperties(structure, output);
 

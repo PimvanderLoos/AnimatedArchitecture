@@ -40,6 +40,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -171,6 +172,7 @@ public final class CommandManager
         initCmdNewStructure(manager, builder);
         initCmdRemoveOwner(manager, builder);
         initCmdRestart(manager, builder);
+        initCmdChain(manager, builder);
         initCmdSetBlocksToMove(manager, builder);
         initCmdSetName(manager, builder);
         initCmdSetOpenDirection(manager, builder);
@@ -400,6 +402,59 @@ public final class CommandManager
         manager.command(
             baseInit(builder, CommandDefinition.RESTART, "commands.restart.description")
                 .handler(commandExecutor::restart)
+        );
+    }
+
+    private void initCmdChain(
+        BukkitCommandManager<ICommandSender> manager,
+        Command.Builder<ICommandSender> builder)
+    {
+        final Command.Builder<ICommandSender> chainBuilder = builder.literal("chain");
+
+        manager.command(
+            chainBuilder
+                .literal("add")
+                .permission(CommandDefinition.ADD_CHAIN.getLowestPermission())
+                .meta(CommandMeta.DESCRIPTION, localizer.getMessage("commands.chain.add.description"))
+                .argument(defaultStructureArgument(
+                    true,
+                    StructureAttribute.SET_PROPERTY,
+                    Property.DRAWBRIDGE_CHAINS
+                ).build())
+                .handler(commandExecutor::addChain)
+        );
+
+        manager.command(
+            chainBuilder
+                .literal("list")
+                .permission(CommandDefinition.LIST_CHAINS.getLowestPermission())
+                .meta(CommandMeta.DESCRIPTION, localizer.getMessage("commands.chain.list.description"))
+                .argument(defaultStructureArgument(
+                    true,
+                    StructureAttribute.INFO,
+                    Property.DRAWBRIDGE_CHAINS
+                ).build())
+                .handler(commandExecutor::listChains)
+        );
+
+        manager.command(
+            chainBuilder
+                .literal("remove")
+                .permission(CommandDefinition.REMOVE_CHAIN.getLowestPermission())
+                .meta(CommandMeta.DESCRIPTION, localizer.getMessage("commands.chain.remove.description"))
+                .argument(defaultStructureArgument(
+                    true,
+                    StructureAttribute.SET_PROPERTY,
+                    Property.DRAWBRIDGE_CHAINS
+                ).build())
+                .argument(StringArgument
+                    .<ICommandSender>builder(PARAM_CHAIN_TARGET.name())
+                    .asOptional()
+                    .withSuggestionsProvider((ctx, input) -> List.of("all", "1"))
+                    .withDefaultDescription(ArgumentDescription.of(
+                        localizer.getMessage("commands.chain.remove.param.target.description")))
+                    .build())
+                .handler(commandExecutor::removeChain)
         );
     }
 
