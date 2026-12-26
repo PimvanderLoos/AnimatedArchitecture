@@ -77,11 +77,9 @@ public class AddChain extends StructureTargetCommand
     @Override
     protected CompletableFuture<?> performAction(Structure structure)
     {
-        toolUserManager.startToolUser(
-            drawbridgeChainAdderFactory.create((IPlayer) getCommandSender(), structure),
-            Constants.STRUCTURE_CREATOR_TIME_LIMIT
-        );
-        return CompletableFuture.completedFuture(null);
+        final var toolUser = drawbridgeChainAdderFactory.create((IPlayer) getCommandSender(), structure);
+        toolUserManager.startToolUser(toolUser, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
+        return toolUser.getInitialization().toCompletableFuture();
     }
 
     /**

@@ -80,6 +80,10 @@ class DrawbridgeChainRemoverTest
             .thenAnswer(inv -> inv.getArgument(1, Supplier.class).get());
 
         final ToolUser.Context context = mock(ToolUser.Context.class, Answers.RETURNS_MOCKS);
+        final var tools = context.getAnimatedArchitectureToolUtil();
+        when(context.getAnimatedArchitectureToolUtil()).thenReturn(tools);
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
         final var stepFactory =
             new AssistedFactoryMocker<>(Step.Factory.class, Step.Factory.IFactory.class).getFactory();
         when(context.getStepFactory()).thenReturn(stepFactory);
@@ -98,7 +102,7 @@ class DrawbridgeChainRemoverTest
         final ILocation fixedAnchorLoc = mockLocation(world, new Vector3Di(4, 72, 2));
 
         // execute
-        assertThat(remover.handleInput(fixedAnchorLoc).join()).isTrue();
+        assertThat(remover.handleInput(fixedAnchorLoc).toCompletableFuture().join()).isTrue();
 
         // verify
         final DrawbridgeChains remaining = properties.getPropertyValue(Property.DRAWBRIDGE_CHAINS).value();

@@ -130,8 +130,12 @@ class ChainCommandsTest
         when(snapshot.getPropertyValue(Property.DRAWBRIDGE_CHAINS))
             .thenAnswer(inv -> properties.getPropertyValue(Property.DRAWBRIDGE_CHAINS));
 
-        when(adderFactory.create(any(), any())).thenReturn(mock(DrawbridgeChainAdder.class));
-        when(removerFactory.create(any(), any())).thenReturn(mock(DrawbridgeChainRemover.class));
+        final DrawbridgeChainAdder mockAdder = mock(DrawbridgeChainAdder.class);
+        when(mockAdder.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
+        final DrawbridgeChainRemover mockRemover = mock(DrawbridgeChainRemover.class);
+        when(mockRemover.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
+        when(adderFactory.create(any(), any())).thenReturn(mockAdder);
+        when(removerFactory.create(any(), any())).thenReturn(mockRemover);
     }
 
     @Test

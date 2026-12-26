@@ -55,17 +55,21 @@ public class DrawbridgeChainAdder extends ToolUser
         this.structure = structure;
         this.drawbridgeChainRenderer = drawbridgeChainRenderer;
 
-        giveTool(
+        init();
+    }
+
+    @Override
+    protected CompletableFuture<Void> prepareSession()
+    {
+        return giveTool(
             "tool_user.base.stick_name",
             "tool_user.drawbridge_chain_adder.stick_lore",
-            player.newText().append(
+            getPlayer().newText().append(
                 localizer.getMessage("tool_user.drawbridge_chain_adder.step_bridge"),
                 TextType.INFO,
                 arg -> arg.highlight(structure.getNameAndUid())
             )
         );
-
-        init();
     }
 
     protected CompletableFuture<Boolean> selectBridgeAnchor(ILocation loc)

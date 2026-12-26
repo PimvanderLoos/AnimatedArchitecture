@@ -191,8 +191,8 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newAddChain(context.getSender(), structureRetriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "addChain"));
+            .run()
+            .logExceptions();
     }
 
     void listChains(CommandContext<ICommandSender> context)
@@ -200,7 +200,7 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newListChains(context.getSender(), structureRetriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "listChains"));
     }
 
@@ -212,8 +212,8 @@ class CommandExecutor
         final String target = PARAM_CHAIN_TARGET.getNullable(context);
         commandFactory
             .newRemoveChain(context.getSender(), structureRetriever, target)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "removeChain"));
+            .run()
+            .logExceptions();
     }
 
     // NullAway doesn't see the @Nullable on structureName.

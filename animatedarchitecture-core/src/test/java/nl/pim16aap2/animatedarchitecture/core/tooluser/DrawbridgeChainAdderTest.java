@@ -102,6 +102,10 @@ class DrawbridgeChainAdderTest
 
         final ToolUser.Context context = mock(ToolUser.Context.class, Answers.RETURNS_MOCKS);
         when(context.getProtectionHookManager()).thenReturn(hookManager);
+        final var tools = context.getAnimatedArchitectureToolUtil();
+        when(context.getAnimatedArchitectureToolUtil()).thenReturn(tools);
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
         final var stepFactory =
             new AssistedFactoryMocker<>(Step.Factory.class, Step.Factory.IFactory.class).getFactory();
         when(context.getStepFactory()).thenReturn(stepFactory);
@@ -121,8 +125,8 @@ class DrawbridgeChainAdderTest
         final ILocation fixedLoc = mockLocation(world, new Vector3Di(0, 72, 2));
 
         // execute
-        assertThat(adder.handleInput(bridgeLoc).join()).isTrue();
-        assertThat(adder.handleInput(fixedLoc).join()).isTrue();
+        assertThat(adder.handleInput(bridgeLoc).toCompletableFuture().join()).isTrue();
+        assertThat(adder.handleInput(fixedLoc).toCompletableFuture().join()).isTrue();
 
         // verify
         final DrawbridgeChain expected = new DrawbridgeChain(new Vector3Di(0, 68, 0), new Vector3Di(0, 72, 2));

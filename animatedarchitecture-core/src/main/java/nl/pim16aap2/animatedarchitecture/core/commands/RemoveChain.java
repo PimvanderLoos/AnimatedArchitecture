@@ -103,11 +103,9 @@ public class RemoveChain extends StructureTargetCommand
 
         if (target == null)
         {
-            toolUserManager.startToolUser(
-                drawbridgeChainRemoverFactory.create((IPlayer) getCommandSender(), structure),
-                Constants.STRUCTURE_CREATOR_TIME_LIMIT
-            );
-            return CompletableFuture.completedFuture(null);
+            final var toolUser = drawbridgeChainRemoverFactory.create((IPlayer) getCommandSender(), structure);
+            toolUserManager.startToolUser(toolUser, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
+            return toolUser.getInitialization().toCompletableFuture();
         }
 
         if ("all".equalsIgnoreCase(target))
