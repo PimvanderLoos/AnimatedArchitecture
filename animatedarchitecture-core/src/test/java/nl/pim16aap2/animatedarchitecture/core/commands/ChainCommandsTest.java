@@ -148,8 +148,8 @@ class ChainCommandsTest
         final AddChain serverCmd = new AddChain(server, retriever, executor, toolUserManager, adderFactory);
 
         // execute
-        playerCmd.run().get(1, TimeUnit.SECONDS);
-        serverCmd.run().get(1, TimeUnit.SECONDS);
+        playerCmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
+        serverCmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         verify(toolUserManager, times(1)).startToolUser(any(DrawbridgeChainAdder.class), anyInt());
@@ -166,7 +166,7 @@ class ChainCommandsTest
             player, retriever, null, executor, toolUserManager, removerFactory, chainRenderer);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         verify(toolUserManager).startToolUser(any(DrawbridgeChainRemover.class), anyInt());
@@ -181,7 +181,7 @@ class ChainCommandsTest
             player, retriever, "1", executor, toolUserManager, removerFactory, chainRenderer);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         final DrawbridgeChains remaining = properties.getPropertyValue(Property.DRAWBRIDGE_CHAINS).value();
@@ -204,7 +204,7 @@ class ChainCommandsTest
             server, retriever, "all", executor, toolUserManager, removerFactory, chainRenderer);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         assertThat(properties.getPropertyValue(Property.DRAWBRIDGE_CHAINS).value())
@@ -222,7 +222,7 @@ class ChainCommandsTest
             player, retriever, "9", executor, toolUserManager, removerFactory, chainRenderer);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         verify(structure, never()).syncData();
@@ -241,7 +241,7 @@ class ChainCommandsTest
         final ListChains cmd = new ListChains(player, retriever, executor, highlightedBlockSpawner, config);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify: 2 chains * 2 endpoints = 4 highlighted blocks
         verify(builder, times(4)).spawn();
@@ -256,7 +256,7 @@ class ChainCommandsTest
         final ListChains cmd = new ListChains(player, retriever, executor, highlightedBlockSpawner, config);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         assertThatMessageable(player).sentInfoMessage("commands.chain.list.empty");
@@ -272,7 +272,7 @@ class ChainCommandsTest
         final AddChain cmd = new AddChain(player, retriever, executor, toolUserManager, adderFactory);
 
         // execute
-        cmd.run().get(1, TimeUnit.SECONDS);
+        cmd.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         // verify
         verifyNoInteractions(toolUserManager);
