@@ -6,7 +6,7 @@ import lombok.ToString;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Delayed version of {@link SetOpenDirection}.
@@ -34,7 +34,7 @@ public class SetOpenDirectionDelayed extends DelayedCommand<MovementDirection>
     }
 
     @Override
-    protected CompletableFuture<?> delayedInputExecutor(
+    protected CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         MovementDirection openDir)

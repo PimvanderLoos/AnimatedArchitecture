@@ -69,11 +69,12 @@ class AttributeButtonFactory
     {
         commandFactory
             .newLock(player, structureRetrieverFactory.of(structure), newState)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             // Force a draw with dynamic fields update to ensure the correct
             // state is displayed in case the command did not change the status.
-            .thenRun(() -> executor.runOnMainThread(() -> change.getGui().draw(player.getBukkitPlayer(), true, false)))
-            .orTimeout(1, TimeUnit.SECONDS)
+            .thenCompose(ignored -> executor
+                .runOnMainThreadWithResponse(() -> change.getGui().draw(player.getBukkitPlayer(), true, false))
+                .orTimeout(1, TimeUnit.SECONDS))
             .handleExceptional(ex -> handleExceptional(ex, player, "lock_button"));
     }
 
@@ -185,7 +186,7 @@ class AttributeButtonFactory
             {
                 commandFactory
                     .newInfo(player, structureRetrieverFactory.of(structure))
-                    .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .runWithRawResult()
                     .handleExceptional(ex -> handleExceptional(ex, player, "info_button"));
                 return true;
             },
@@ -223,8 +224,8 @@ class AttributeButtonFactory
             {
                 commandFactory
                     .newMovePowerBlock(player, structureRetrieverFactory.of(structure))
-                    .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                    .handleExceptional(ex -> handleExceptional(ex, player, "relocate_power_block_button"));
+                    .run()
+                    .logExceptions();
                 GuiUtil.closeAllGuis(player);
                 return true;
             },
@@ -239,11 +240,12 @@ class AttributeButtonFactory
     {
         commandFactory
             .newSetOpenStatus(player, structureRetrieverFactory.of(structure), isOpen)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             // Force a draw with dynamic fields update to ensure the correct
             // state is displayed in case the command did not change the status.
-            .thenRun(() -> executor.runOnMainThread(() -> change.getGui().draw(player.getBukkitPlayer(), true, false)))
-            .orTimeout(1, TimeUnit.SECONDS)
+            .thenCompose(ignored -> executor
+                .runOnMainThreadWithResponse(() -> change.getGui().draw(player.getBukkitPlayer(), true, false))
+                .orTimeout(1, TimeUnit.SECONDS))
             .handleExceptional(ex -> handleExceptional(ex, player, "is_open_button"));
     }
 
@@ -308,7 +310,7 @@ class AttributeButtonFactory
                 final var newOpenDir = structure.getCycledOpenDirection();
                 commandFactory
                     .newSetOpenDirection(player, StructureRetrieverFactory.ofStructure(structure), newOpenDir)
-                    .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .runWithRawResult()
                     .handleExceptional(ex -> handleExceptional(ex, player, "open_direction_button"));
 
                 setOpenDirectionLore(

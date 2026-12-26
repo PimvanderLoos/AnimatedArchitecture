@@ -1,6 +1,5 @@
 package nl.pim16aap2.animatedarchitecture.core.api;
 
-import java.util.TimerTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Function;
@@ -27,7 +26,7 @@ public interface IExecutor
      * Schedules a task to be run on the main thread.
      *
      * @param supplier
-     *     A function returning the value to be used to complete the returned IMainThreadExecutor.
+     *     A function returning the value to be used to complete the returned {@link CompletableFuture}.
      * @return The result of the action.
      */
     <T> CompletableFuture<T> scheduleOnMainThread(Supplier<T> supplier);
@@ -106,10 +105,10 @@ public interface IExecutor
     }
 
     /**
-     * Schedules a task to be run on the main thread.
+     * Schedules a task to be run asynchronously.
      *
      * @param supplier
-     *     A function returning the value to be used to complete the returned IMainThreadExecutor.
+     *     A function returning the value to be used to complete the returned {@link CompletableFuture}.
      * @return The result of the action.
      */
     <T> CompletableFuture<T> supplyAsync(Supplier<T> supplier);
@@ -119,31 +118,18 @@ public interface IExecutor
      *
      * @param runnable
      *     The action to run.
-     * @return The ID of the task.
+     * @return A handle to cancel the scheduled task.
      */
-    int runAsync(Runnable runnable);
+    IScheduledTask runAsync(Runnable runnable);
 
     /**
      * Schedules an action to be run on the main thread.
      *
      * @param runnable
      *     The action to run.
-     * @return The ID of the task.
+     * @return A handle to cancel the scheduled task.
      */
-    int runSync(Runnable runnable);
-
-    /**
-     * Schedules a repeated {@link TimerTask} to be run asynchronously.
-     *
-     * @param timerTask
-     *     The task to run.
-     * @param delay
-     *     The delay in milliseconds before the task is to be executed.
-     * @param period
-     *     The time in milliseconds between successive task executions.
-     * @return The ID of the task.
-     */
-    int runAsyncRepeated(TimerTask timerTask, long delay, long period);
+    IScheduledTask runSync(Runnable runnable);
 
     /**
      * Schedules a repeated {@link Runnable} to be run asynchronously.
@@ -154,22 +140,9 @@ public interface IExecutor
      *     The delay in milliseconds before the task is to be executed.
      * @param period
      *     The time in milliseconds between successive task executions.
-     * @return The ID of the task.
+     * @return A handle to cancel the scheduled task.
      */
-    int runAsyncRepeated(Runnable runnable, long delay, long period);
-
-    /**
-     * Schedules a repeated {@link TimerTask} to be run on the main thread.
-     *
-     * @param timerTask
-     *     The task to run.
-     * @param delay
-     *     The delay in milliseconds before the task is to be executed.
-     * @param period
-     *     The time in milliseconds between successive task executions.
-     * @return The ID of the task.
-     */
-    int runSyncRepeated(TimerTask timerTask, long delay, long period);
+    IScheduledTask runAsyncRepeated(Runnable runnable, long delay, long period);
 
     /**
      * Schedules a repeated {@link Runnable} to be run on the main thread.
@@ -180,59 +153,31 @@ public interface IExecutor
      *     The delay in milliseconds before the task is to be executed.
      * @param period
      *     The time in milliseconds between successive task executions.
-     * @return The ID of the task.
+     * @return A handle to cancel the scheduled task.
      */
-    int runSyncRepeated(Runnable runnable, long delay, long period);
+    IScheduledTask runSyncRepeated(Runnable runnable, long delay, long period);
 
     /**
-     * Schedules a repeated {@link TimerTask} to be run asynchronously.
-     *
-     * @param timerTask
-     *     The task to run.
-     * @param delay
-     *     The delay in milliseconds before the task is to be executed.
-     */
-    void runAsyncLater(TimerTask timerTask, long delay);
-
-    /**
-     * Schedules a repeated {@link Runnable} to be run asynchronously.
+     * Schedules a delayed {@link Runnable} to be run asynchronously.
      *
      * @param runnable
      *     The task to run.
      * @param delay
      *     The delay in milliseconds before the task is to be executed.
+     * @return A handle to cancel the scheduled task.
      */
-    void runAsyncLater(Runnable runnable, long delay);
+    IScheduledTask runAsyncLater(Runnable runnable, long delay);
 
     /**
-     * Schedules a repeated {@link TimerTask} to be run on the main thread.
-     *
-     * @param timerTask
-     *     The task to run.
-     * @param delay
-     *     The delay in milliseconds before the task is to be executed.
-     */
-    void runSyncLater(TimerTask timerTask, long delay);
-
-    /**
-     * Schedules a repeated {@link Runnable} to be run on the main thread.
+     * Schedules a delayed {@link Runnable} to be run on the main thread.
      *
      * @param runnable
      *     The task to run.
      * @param delay
      *     The delay in milliseconds before the task is to be executed.
+     * @return A handle to cancel the scheduled task.
      */
-    void runSyncLater(Runnable runnable, long delay);
-
-    /**
-     * Cancels a task.
-     *
-     * @param timerTask
-     *     The task that is to be cancelled.
-     * @param taskID
-     *     The ID assigned to the task.
-     */
-    void cancel(TimerTask timerTask, int taskID);
+    IScheduledTask runSyncLater(Runnable runnable, long delay);
 
     /**
      * Checks if a thread is the main thread.

@@ -229,9 +229,9 @@ public class CreatorClock extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.clock.stick_lore");
+        return "creator.clock.stick_lore";
     }
 
     /**

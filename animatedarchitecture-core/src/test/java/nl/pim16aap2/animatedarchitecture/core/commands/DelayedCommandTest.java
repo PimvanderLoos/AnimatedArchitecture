@@ -8,6 +8,7 @@ import nl.pim16aap2.animatedarchitecture.core.managers.DelayedCommandInputManage
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetrieverFactory;
+import nl.pim16aap2.animatedarchitecture.core.tooluser.creator.Creator;
 import nl.pim16aap2.animatedarchitecture.core.util.functional.TriFunction;
 import nl.pim16aap2.testing.AssistedFactoryMocker;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -26,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
 import static org.assertj.core.api.Assertions.*;
@@ -83,16 +85,86 @@ class DelayedCommandTest
 
         final var result = delayedCommand.runDelayed(commandSender, structureRetriever);
         assertThatMessageable(commandSender).sentMessage(DelayedCommandImpl.INPUT_REQUEST_MSG);
-        verify(inputRequestFactory, times(1)).create(anyLong(), any(), any(), any(), any(), any(), any());
+        verify(inputRequestFactory).create(anyLong(), anyInt(), any(), any(), any(), any(), any(), any());
         verify(delayedFunction, never()).apply(any(), any(), any());
 
         final Object input = new Object();
-        delayedCommand.provideDelayedInput(commandSender, input).join();
-        assertThat(result.isDone()).isTrue();
+        when(delayedFunction.apply(commandSender, structureRetriever, input))
+            .thenReturn(CompletableFuture.completedFuture(true));
+        CommandTestingUtil.assertCompletes(delayedCommand.provideDelayedInput(commandSender, input));
+        assertThat(result.toCompletableFuture().join()).isEqualTo(true);
         verify(delayedFunction, times(1)).apply(commandSender, structureRetriever, input);
 
-        delayedCommand.provideDelayedInput(commandSender, new Object()).join();
+        CommandTestingUtil.assertCompletes(delayedCommand.provideDelayedInput(commandSender, new Object()));
         assertThatMessageable(commandSender).sentErrorMessage("commands.base.error.not_waiting");
+    }
+
+    @Test
+    void runDelayed_shouldIsolateCallerTimeoutWhileWaitingForInput()
+        throws Exception
+    {
+        // setup
+        when(executor.getVirtualExecutor()).thenReturn(Executors.newVirtualThreadPerTaskExecutor());
+        final var command = new DelayedCommandImpl(context, inputRequestFactory, delayedFunction);
+        UnitTestUtil.initMessageable(commandSender);
+        final var input = new Object();
+        when(delayedFunction.apply(commandSender, structureRetriever, input))
+            .thenReturn(CompletableFuture.completedFuture(true));
+
+        // execute
+        final var result = command.runDelayed(commandSender, structureRetriever);
+        final var impatientCaller = result.toCompletableFuture().orTimeout(1, TimeUnit.MILLISECONDS);
+
+        // verify
+        assertThatThrownBy(impatientCaller::join).hasCauseInstanceOf(TimeoutException.class);
+        assertFalse(result.toCompletableFuture().isDone());
+        command.provideDelayedInput(commandSender, input).toCompletableFuture().get(1, TimeUnit.SECONDS);
+        assertEquals(true, result.toCompletableFuture().join());
+    }
+
+    @Test
+    void runDelayed_shouldAbortCreatorWhenInputExpires()
+    {
+        // setup
+        when(executor.getVirtualExecutor()).thenReturn(Executors.newVirtualThreadPerTaskExecutor());
+        UnitTestUtil.initMessageable(commandSender);
+        final Creator creator = mock();
+        final var command = new DelayedCommandImpl(
+            context,
+            (timeout, processing, sender, definition, action, message, type, provider) ->
+                inputRequestFactory.create(100, processing, sender, definition, action, message, type, provider),
+            delayedFunction);
+
+        // execute
+        final var result = command.runDelayed(commandSender, creator, creator::handleInput, null);
+
+        // verify
+        CommandTestingUtil.assertCompletes(result);
+        assertThatMessageable(commandSender).sentErrorMessage("commands.base.error.timed_out");
+        assertThat(delayedCommandInputManager.getInputRequest(commandSender)).isEmpty();
+        verify(creator).abort();
+        verify(creator, never()).handleInput(any());
+    }
+
+    @Test
+    void runDelayed_shouldKeepCreatorActiveWhenReplacingRequest()
+    {
+        // setup
+        when(executor.getVirtualExecutor()).thenReturn(Executors.newVirtualThreadPerTaskExecutor());
+        UnitTestUtil.initMessageable(commandSender);
+        final Creator creator = mock();
+        final var command = new DelayedCommandImpl(context, inputRequestFactory, delayedFunction);
+        final var previous = command.runDelayed(commandSender, creator, creator::handleInput, null);
+
+        // execute
+        final var next = command.runDelayed(commandSender, creator, creator::handleInput, null);
+
+        // verify
+        CommandTestingUtil.assertCompletes(previous);
+        assertThat(next.toCompletableFuture()).isNotDone();
+        verify(creator, never()).abort();
+        delayedCommandInputManager.cancelAll(commandSender);
+        CommandTestingUtil.assertCompletes(next);
     }
 
     @Test
@@ -101,7 +173,7 @@ class DelayedCommandTest
         final DelayedCommandImpl delayedCommand = new DelayedCommandImpl(context, inputRequestFactory, delayedFunction);
         UnitTestUtil.initMessageable(commandSender);
 
-        delayedCommand.provideDelayedInput(commandSender, new Object()).join();
+        CommandTestingUtil.assertCompletes(delayedCommand.provideDelayedInput(commandSender, new Object()));
         assertThatMessageable(commandSender).sentErrorMessage("commands.base.error.not_waiting");
     }
 
@@ -116,10 +188,11 @@ class DelayedCommandTest
 
         final var provideException = assertThrows(
             Throwable.class,
-            () -> delayedCommand.provideDelayedInput(commandSender, new Object()).get(1, TimeUnit.SECONDS)
+            () -> delayedCommand.provideDelayedInput(commandSender, new Object())
+                .toCompletableFuture().get(1, TimeUnit.SECONDS)
         );
 
-        final var resultException = assertThrows(CompletionException.class, result::join);
+        final var resultException = assertThrows(CompletionException.class, result.toCompletableFuture()::join);
 
         assertEquals(provideException.getCause().getCause(), resultException.getCause());
 

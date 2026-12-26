@@ -71,11 +71,20 @@ public final class StructureSpecificationManager extends Restartable
     public boolean handleInput(IPlayer player, String input)
     {
         final DelayedInputRequest<String> request = requests.get(player);
-        if (request == null)
-            return false;
+        return request != null && request.trySet(input);
+    }
 
-        request.set(input);
-        return true;
+    /**
+     * Removes the finished request only if the player has not already received a new prompt.
+     *
+     * @param player The player who received the prompt.
+     * @param request The request being cleaned up.
+     */
+    @SuppressWarnings("ReferenceEquality")
+    public void deregister(IPlayer player, DelayedInputRequest<String> request)
+    {
+        requests.computeIfPresent(player, (key, current) ->
+            current == request ? null : current); //NOPMD - Intentional reference comparison
     }
 
     /**
@@ -88,10 +97,7 @@ public final class StructureSpecificationManager extends Restartable
     public boolean cancelRequest(IPlayer player)
     {
         final DelayedInputRequest<String> removed = requests.remove(player);
-        if (removed == null)
-            return false;
-        removed.cancel();
-        return true;
+        return removed != null && removed.tryCancel();
     }
 
     @Override

@@ -3,19 +3,20 @@
  * classes and interfaces.
  * <p>
  * Construction of new commands is handled by the
- * {@link nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory}, when can be obtained using
+ * {@link nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory}, which can be obtained using
  * {@link nl.pim16aap2.animatedarchitecture.core.api.IAnimatedArchitecturePlatform#getCommandFactory()}.
  * <p>
- * A command is not executed directly when it is created. To execute a command, you must call
- * {@link nl.pim16aap2.animatedarchitecture.core.commands.BaseCommand#run()} on it. For example:
+ * Call {@link nl.pim16aap2.animatedarchitecture.core.commands.BaseCommand#run()} to execute a command with
+ * built-in error handling. Use {@link nl.pim16aap2.animatedarchitecture.core.commands.BaseCommand#runWithRawResult()}
+ * to observe failures and timeouts directly. Both methods return a read-only
+ * {@link java.util.concurrent.CompletionStage}.
  * <pre>{@code
- * public void setBlocksToMove(
+ * public CompletionStage<?> setBlocksToMove(
  *     CommandFactory commandFactory, ICommandSender commandSender, StructureRetriever retriever, int blocksToMove)
  * {
- *     commandFactory
+ *     return commandFactory
  *         .newSetBlocksToMove(commandSender, retriever, blocksToMove)
- *         .run()
- *         .exceptionally(ex -> ...);
+ *         .run();
  * }}</pre>
  * <p>
  * For situations where not all required data is available, the 'Delayed' version of the command can be used. For
@@ -24,15 +25,16 @@
  * {@link nl.pim16aap2.animatedarchitecture.core.commands.SetBlocksToMoveDelayed} command can then be used to request
  * the player to specify the new value.
  * <p>
- * For example:
+ * The delayed command owns the input timeout. Its stage covers both the wait and the resulting action.
+ * A caller may use {@link java.util.concurrent.CompletionStage#toCompletableFuture()} to set a shorter deadline
+ * for its own wait without changing the command's deadline.
  * <pre>{@code
- * public void setBlocksToMoveDelayed(
+ * public CompletionStage<?> setBlocksToMoveDelayed(
  *     CommandFactory commandFactory, ICommandSender commandSender, StructureRetriever retriever)
  * {
- *     commandFactory
+ *     return commandFactory
  *         .getSetBlocksToMoveDelayed()
- *         .runDelayed(commandSender, retriever)
- *         .exceptionally(ex -> ...);
+ *         .runDelayed(commandSender, retriever);
  * }}</pre>
  */
 @NullMarked
