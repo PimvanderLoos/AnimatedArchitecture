@@ -12,6 +12,7 @@ import nl.pim16aap2.animatedarchitecture.core.commands.ICommandSender;
 import nl.pim16aap2.animatedarchitecture.core.structures.IStructureConst;
 import nl.pim16aap2.animatedarchitecture.core.structures.PermissionLevel;
 import nl.pim16aap2.animatedarchitecture.core.structures.RedstoneMode;
+import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.DrawbridgeChains;
 import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
 import nl.pim16aap2.animatedarchitecture.core.util.Util;
@@ -62,6 +63,18 @@ public final class Property<T> implements IKeyed
             .withUserAccessLevels(PropertyAccessLevel.READ)
             .withAdminAccessLevels(PropertyAccessLevel.EDIT)
             // Changing the blocks to move may affect things like animation range.
+            .withPropertyScopes(PropertyScope.ANIMATION)
+            .build();
+
+    /**
+     * A property for drawbridges that have decorative chain anchor pairs attached to them.
+     */
+    public static final Property<DrawbridgeChains> DRAWBRIDGE_CHAINS =
+        builder("DRAWBRIDGE_CHAINS", DrawbridgeChains.class)
+            .withDefaultValue(DrawbridgeChains.EMPTY)
+            .withUserAccessLevels(PropertyAccessLevel.READ)
+            .withAdminAccessLevels(PropertyAccessLevel.EDIT)
+            // Changing chains may affect the animation range when fixed anchors lie outside the bridge cuboid.
             .withPropertyScopes(PropertyScope.ANIMATION)
             .build();
 

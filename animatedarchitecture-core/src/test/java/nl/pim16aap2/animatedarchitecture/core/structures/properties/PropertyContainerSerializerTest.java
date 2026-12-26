@@ -7,6 +7,8 @@ import nl.altindag.log.LogCaptor;
 import nl.pim16aap2.animatedarchitecture.core.structures.RedstoneMode;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureType;
+import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.DrawbridgeChain;
+import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.DrawbridgeChains;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
 import nl.pim16aap2.testing.annotations.WithLogCapture;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -231,6 +233,26 @@ class PropertyContainerSerializerTest
         assertThatExceptionOfType(IllegalArgumentException.class)
             .isThrownBy(() -> PropertyContainerSerializer.deserialize(structureType, invalidJson))
             .withMessageContaining("Could not deserialize PropertyContainer from JSON: '%s'", invalidJson);
+    }
+
+    @Test
+    void serializeAndDeserialize_shouldRoundTripDrawbridgeChains()
+    {
+        // setup
+        final DrawbridgeChains chains = new DrawbridgeChains(List.of(
+            new DrawbridgeChain(new Vector3Di(1, 2, 3), new Vector3Di(1, 8, 0)),
+            new DrawbridgeChain(new Vector3Di(5, 2, 3), new Vector3Di(5, 8, 0))
+        ));
+        final PropertyContainer container = PropertyContainer.of(Property.DRAWBRIDGE_CHAINS, chains, true);
+        when(structureType.getProperties()).thenReturn(List.of(Property.DRAWBRIDGE_CHAINS));
+
+        // execute
+        final String json = PropertyContainerSerializer.serialize(container);
+        final PropertyContainer deserialized = PropertyContainerSerializer.deserialize(structureType, json);
+
+        // verify
+        assertThat(json).doesNotContain("\"empty\"");
+        assertThat(deserialized.getPropertyValue(Property.DRAWBRIDGE_CHAINS).value()).isEqualTo(chains);
     }
 
     @Nested

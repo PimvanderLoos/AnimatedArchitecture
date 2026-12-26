@@ -48,32 +48,8 @@ public class DrawbridgeAnimationComponent implements IAnimationComponent
         this.movementDirection = movementDirection;
         this.effectiveQuarterCircles = quarterCircles % 4;
 
-        final double quarterCircleAngle;
-        switch (movementDirection)
-        {
-            case NORTH ->
-            {
-                quarterCircleAngle = -MathUtil.HALF_PI;
-                rotator = Vector3Dd::rotateAroundXAxis;
-            }
-            case SOUTH ->
-            {
-                quarterCircleAngle = MathUtil.HALF_PI;
-                rotator = Vector3Dd::rotateAroundXAxis;
-            }
-            case EAST ->
-            {
-                quarterCircleAngle = MathUtil.HALF_PI;
-                rotator = Vector3Dd::rotateAroundZAxis;
-            }
-            case WEST ->
-            {
-                quarterCircleAngle = -MathUtil.HALF_PI;
-                rotator = Vector3Dd::rotateAroundZAxis;
-            }
-            default -> throw new IllegalArgumentException(
-                "Movement direction '" + movementDirection.name() + "' is not valid for this type!");
-        }
+        final double quarterCircleAngle = getQuarterCircleAngle(movementDirection);
+        this.rotator = getRotator(movementDirection);
 
         this.resultAngle = effectiveQuarterCircles * quarterCircleAngle;
 
@@ -81,6 +57,83 @@ public class DrawbridgeAnimationComponent implements IAnimationComponent
             AnimationUtil.getAnimationTicks(data.getAnimationTime(), data.getServerTickTime());
 
         this.step = quarterCircles * quarterCircleAngle / animationStepCount;
+    }
+
+    /**
+     * Checks whether the given movement direction is a valid horizontal drawbridge direction.
+     *
+     * @param movementDirection
+     *     The direction to check.
+     * @return {@code true} if {@code movementDirection} is NORTH, SOUTH, EAST, or WEST.
+     */
+    public static boolean isValidDirection(MovementDirection movementDirection)
+    {
+        return movementDirection == MovementDirection.NORTH ||
+            movementDirection == MovementDirection.SOUTH ||
+            movementDirection == MovementDirection.EAST ||
+            movementDirection == MovementDirection.WEST;
+    }
+
+    /**
+     * Gets the signed angle in radians for a single quarter-circle rotation in the given movement direction.
+     *
+     * @param movementDirection
+     *     The movement direction of the drawbridge animation.
+     * @return The signed quarter-circle angle in radians.
+     * @throws IllegalArgumentException
+     *     If the movement direction is not valid for a drawbridge.
+     */
+    public static double getQuarterCircleAngle(MovementDirection movementDirection)
+    {
+        return switch (movementDirection)
+        {
+            case NORTH, WEST -> -MathUtil.HALF_PI;
+            case SOUTH, EAST -> MathUtil.HALF_PI;
+            default -> throw new IllegalArgumentException(
+                "Movement direction '" + movementDirection.name() + "' is not valid for this type!");
+        };
+    }
+
+    /**
+     * Gets the rotation function around the appropriate horizontal axis for a drawbridge movement direction.
+     *
+     * @param movementDirection
+     *     The movement direction of the drawbridge animation.
+     * @return A rotator function accepting (point, rotationCenter, radians).
+     * @throws IllegalArgumentException
+     *     If the movement direction is not valid for a drawbridge.
+     */
+    public static TriFunction<Vector3Dd, Vector3Dd, Double, Vector3Dd> getRotator(MovementDirection movementDirection)
+    {
+        return switch (movementDirection)
+        {
+            case NORTH, SOUTH -> Vector3Dd::rotateAroundXAxis;
+            case EAST, WEST -> Vector3Dd::rotateAroundZAxis;
+            default -> throw new IllegalArgumentException(
+                "Movement direction '" + movementDirection.name() + "' is not valid for this type!");
+        };
+    }
+
+    /**
+     * Rotates a point around the given rotation center according to the drawbridge's movement direction and angle.
+     *
+     * @param point
+     *     The starting point to rotate.
+     * @param rotationCenter
+     *     The pivot point around which to rotate.
+     * @param movementDirection
+     *     The direction of rotation.
+     * @param angle
+     *     The angle in radians.
+     * @return The rotated point.
+     */
+    public static Vector3Dd rotatePoint(
+        Vector3Dd point,
+        Vector3Dd rotationCenter,
+        MovementDirection movementDirection,
+        double angle)
+    {
+        return getRotator(movementDirection).apply(point, rotationCenter, angle);
     }
 
     @Override

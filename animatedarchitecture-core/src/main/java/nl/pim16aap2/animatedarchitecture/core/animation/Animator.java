@@ -634,6 +634,8 @@ public final class Animator implements IAnimator
         if (!newCuboid.equals(snapshot.getCuboid()))
             structure.setCoordinates(newCuboid);
 
+        structure.updatePropertiesAfterToggle(snapshot);
+
         structure
             .syncData(false)
             .handleExceptional(ex ->
