@@ -66,6 +66,9 @@ public record CommandParameterInfo<T>(String name, Class<T> clz)
     public static final CommandParameterInfo<String> PARAM_STEP_VALUE =
         new CommandParameterInfo<>("stepValue", String.class);
 
+    public static final CommandParameterInfo<String> PARAM_CHAIN_TARGET =
+        new CommandParameterInfo<>("chainTarget", String.class);
+
     /**
      * Gets the parameter from the context, or null if not present.
      *

@@ -185,6 +185,36 @@ class CommandExecutor
             .handleExceptional(ex -> handleException(context, ex, "movePowerBlock"));
     }
 
+    void addChain(CommandContext<ICommandSender> context)
+    {
+        final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
+        commandFactory
+            .newAddChain(context.getSender(), structureRetriever)
+            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .handleExceptional(ex -> handleException(context, ex, "addChain"));
+    }
+
+    void listChains(CommandContext<ICommandSender> context)
+    {
+        final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
+        commandFactory
+            .newListChains(context.getSender(), structureRetriever)
+            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .handleExceptional(ex -> handleException(context, ex, "listChains"));
+    }
+
+    // NullAway doesn't see the @Nullable on chainTarget.
+    @SuppressWarnings("NullAway")
+    void removeChain(CommandContext<ICommandSender> context)
+    {
+        final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
+        final String target = PARAM_CHAIN_TARGET.getNullable(context);
+        commandFactory
+            .newRemoveChain(context.getSender(), structureRetriever, target)
+            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .handleExceptional(ex -> handleException(context, ex, "removeChain"));
+    }
+
     // NullAway doesn't see the @Nullable on structureName.
     @SuppressWarnings("NullAway")
     void newStructure(CommandContext<ICommandSender> context)
