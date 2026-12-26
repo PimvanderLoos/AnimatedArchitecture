@@ -18,6 +18,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.Rectangle;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector2Di;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
 import nl.pim16aap2.animatedarchitecture.spigot.core.animation.AnimatedBlockHelper;
+import nl.pim16aap2.animatedarchitecture.spigot.core.animation.DrawbridgeChainManager;
 import nl.pim16aap2.animatedarchitecture.spigot.util.SpigotAdapter;
 import org.bukkit.Chunk;
 import org.bukkit.World;
@@ -49,6 +50,7 @@ public class ChunkListener extends AbstractListener
     private final PowerBlockManager powerBlockManager;
     private final StructureActivityManager structureActivityManager;
     private final AnimatedBlockHelper animatedBlockHelper;
+    private final DrawbridgeChainManager drawbridgeChainManager;
     private final IExecutor executor;
 
     @Inject
@@ -59,6 +61,7 @@ public class ChunkListener extends AbstractListener
         RestartableHolder restartableHolder,
         StructureActivityManager structureActivityManager,
         AnimatedBlockHelper animatedBlockHelper,
+        DrawbridgeChainManager drawbridgeChainManager,
         IExecutor executor)
     {
         super(restartableHolder, javaPlugin);
@@ -66,6 +69,7 @@ public class ChunkListener extends AbstractListener
         this.powerBlockManager = powerBlockManager;
         this.structureActivityManager = structureActivityManager;
         this.animatedBlockHelper = animatedBlockHelper;
+        this.drawbridgeChainManager = drawbridgeChainManager;
         this.executor = executor;
     }
 
@@ -82,7 +86,12 @@ public class ChunkListener extends AbstractListener
 
         FutureUtil
             .getAllCompletableFutureResultsFlatMap(rotationPoints, powerBlocks)
-            .thenAccept(lst -> lst.forEach(Structure::onChunkLoad))
+            .thenAccept(lst ->
+            {
+                lst.forEach(Structure::onChunkLoad);
+                drawbridgeChainManager.onStructuresChunkLoaded(lst);
+                drawbridgeChainManager.onChunkLoaded(world.getName(), chunk.getX(), chunk.getZ());
+            })
             .handleExceptional(ex ->
                 log.atError().atMostEvery(5, TimeUnit.SECONDS).withCause(ex).log(
                     "Processing chunk [%d %d] being loaded in world: %s",
@@ -93,7 +102,8 @@ public class ChunkListener extends AbstractListener
 
     /**
      * Listens to chunks being loaded and ensures that {@link Structure#onChunkLoad()} is called for any structures
-     * whose rotation point lies in the chunk that is being loaded.
+     * whose rotation point lies in the chunk that is being loaded, and synchronizes non-persistent drawbridge chain
+     * displays whose anchors belong to the chunk.
      *
      * @param event
      *     The chunk load event to process.
@@ -118,7 +128,8 @@ public class ChunkListener extends AbstractListener
     }
 
     /**
-     * Listens to chunks being unloaded and checks if it intersects with the region of the active {@link Structure}s.
+     * Listens to chunks being unloaded, aborts active {@link Structure} animations intersecting the chunk, and removes
+     * non-persistent drawbridge chain displays tracked for that chunk.
      *
      * @param event
      *     The chunk unload event to process.
@@ -142,6 +153,12 @@ public class ChunkListener extends AbstractListener
                 .filter(mover -> chunkInsideAnimationRange(chunkCoords, mover.getSnapshot().getAnimationRange()))
                 .toList() // Create new list to avoid ConcurrentModificationException.
                 .forEach(Animator::blockingAbort);
+
+            drawbridgeChainManager.onChunkUnloaded(
+                event.getWorld().getName(),
+                event.getChunk().getX(),
+                event.getChunk().getZ()
+            );
         }
         catch (Exception e)
         {

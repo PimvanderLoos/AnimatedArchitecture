@@ -42,6 +42,8 @@ import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetr
 import nl.pim16aap2.animatedarchitecture.core.util.updater.UpdateChecker;
 import nl.pim16aap2.animatedarchitecture.core.util.versioning.BuildDataReader;
 import nl.pim16aap2.animatedarchitecture.spigot.core.animation.AnimatedBlockDisplayModule;
+import nl.pim16aap2.animatedarchitecture.spigot.core.animation.DrawbridgeChainAnimationHook;
+import nl.pim16aap2.animatedarchitecture.spigot.core.animation.DrawbridgeChainModule;
 import nl.pim16aap2.animatedarchitecture.spigot.core.comands.CommandManager;
 import nl.pim16aap2.animatedarchitecture.spigot.core.config.ConfigSpigotModule;
 import nl.pim16aap2.animatedarchitecture.spigot.core.config.IConfigSpigot;
@@ -89,6 +91,7 @@ import org.semver4j.Semver;
         ChunkLoaderSpigotModule.class,
         ConfigSpigotModule.class,
         DebugReporterSpigotModule.class,
+        DrawbridgeChainModule.class,
         ExecutorModule.class,
         GuiFactorySpigotModule.class,
         HighlightedBlockSpawnerModule.class,
@@ -190,6 +193,8 @@ interface AnimatedArchitectureSpigotComponent
     IAudioPlayer getIAudioPlayer();
 
     AudioAnimationHook.Factory getAudioAnimationHookFactory();
+
+    DrawbridgeChainAnimationHook.Factory getDrawbridgeChainAnimationHookFactory();
 
     IChunkLoader getChunkLoader();
 

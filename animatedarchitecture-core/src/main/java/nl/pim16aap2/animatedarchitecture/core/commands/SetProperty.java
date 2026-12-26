@@ -6,6 +6,7 @@ import dagger.assisted.AssistedInject;
 import lombok.CustomLog;
 import lombok.ToString;
 import lombok.experimental.ExtensionMethod;
+import nl.pim16aap2.animatedarchitecture.core.api.IDrawbridgeChainRenderer;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.CannotAddPropertyException;
 import nl.pim16aap2.animatedarchitecture.core.exceptions.CannotEditPropertyException;
@@ -16,6 +17,7 @@ import nl.pim16aap2.animatedarchitecture.core.exceptions.PropertyIsHiddenExcepti
 import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureAttribute;
+import nl.pim16aap2.animatedarchitecture.core.structures.StructureSnapshot;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.PropertyAccessLevel;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
@@ -50,6 +52,9 @@ public class SetProperty extends StructureTargetCommand
 
     private final DatabaseManager databaseManager;
 
+    @ToString.Exclude
+    private final IDrawbridgeChainRenderer drawbridgeChainRenderer;
+
     @AssistedInject
     SetProperty(
         @Assisted ICommandSender commandSender,
@@ -57,12 +62,14 @@ public class SetProperty extends StructureTargetCommand
         @Assisted Property<?> property,
         @Assisted @Nullable Object newValue,
         DatabaseManager databaseManager,
-        IExecutor executor)
+        IExecutor executor,
+        IDrawbridgeChainRenderer drawbridgeChainRenderer)
     {
         super(commandSender, executor, structureRetriever, StructureAttribute.SET_PROPERTY);
         this.property = property;
         this.newValue = newValue;
         this.databaseManager = databaseManager;
+        this.drawbridgeChainRenderer = drawbridgeChainRenderer;
     }
 
     @Override
@@ -212,8 +219,18 @@ public class SetProperty extends StructureTargetCommand
     {
         return CompletableFuture
             .runAsync(() -> this.performAction0(structure), executor.getVirtualExecutor())
-            .thenCompose(__ -> databaseManager.syncStructureData(structure.getSnapshot()))
-            .thenAccept(result -> handleDatabaseActionResult(result, structure))
+            .thenCompose(__ ->
+            {
+                final StructureSnapshot snapshot = structure.getSnapshot();
+                return databaseManager
+                    .syncStructureData(snapshot)
+                    .thenAccept(result ->
+                    {
+                        if (result == DatabaseManager.ActionResult.SUCCESS)
+                            drawbridgeChainRenderer.syncChains(snapshot);
+                        handleDatabaseActionResult(result, structure);
+                    });
+            })
             .orTimeout(10, TimeUnit.SECONDS)
             .withExceptionContext(() -> String.format(
                 "Set value '%s' for property '%s' for structure '%s'.",
