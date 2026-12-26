@@ -7,6 +7,8 @@ import nl.pim16aap2.animatedarchitecture.core.animation.AnimationRequestData;
 import nl.pim16aap2.animatedarchitecture.core.animation.IAnimationComponent;
 import nl.pim16aap2.animatedarchitecture.core.structures.IStructureComponent;
 import nl.pim16aap2.animatedarchitecture.core.structures.IStructureConst;
+import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
+import nl.pim16aap2.animatedarchitecture.core.structures.StructureSnapshot;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.MathUtil;
@@ -16,6 +18,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector2Di;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
 
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -29,39 +32,66 @@ public class Drawbridge implements IStructureComponent
     @Override
     public Optional<Cuboid> getPotentialNewCoordinates(IStructureConst structure)
     {
-        final MovementDirection movementDirection = getCurrentToggleDirection(structure);
-        final Cuboid cuboid = structure.getCuboid();
+        return getTogglePositionRotator(structure)
+            .map(rotator -> structure.getCuboid().updatePositions(rotator));
+    }
+
+    @Override
+    public void updatePropertiesAfterToggle(Structure structure, StructureSnapshot previousSnapshot)
+    {
+        final DrawbridgeChains chains = previousSnapshot.getPropertyValue(Property.DRAWBRIDGE_CHAINS).value();
+        if (chains == null || chains.isEmpty())
+            return;
+
+        getTogglePositionRotator(previousSnapshot).ifPresent(
+            rotator -> structure.setPropertyValue(Property.DRAWBRIDGE_CHAINS, chains.rotateBridgeAnchors(rotator)));
+    }
+
+    /**
+     * Creates a position rotator that maps integer block positions of a drawbridge to their post-toggle coordinates.
+     *
+     * @param structure
+     *     The drawbridge structure to calculate the toggle rotation for.
+     * @return The position rotator, or empty if the current toggle direction is invalid for a drawbridge.
+     */
+    public static Optional<UnaryOperator<Vector3Di>> getTogglePositionRotator(IStructureConst structure)
+    {
+        final MovementDirection movementDirection = IStructureComponent.getToggleDirection(structure);
         final Vector3Di rotationPoint = structure.getRequiredPropertyValue(Property.ROTATION_POINT);
-
         final int quarterCircles = structure.getRequiredPropertyValue(Property.QUARTER_CIRCLES);
+        return createPositionRotator(movementDirection, rotationPoint, quarterCircles, structure.getUid());
+    }
 
-        final double angle;
-        if (movementDirection == MovementDirection.NORTH || movementDirection == MovementDirection.WEST)
+    /**
+     * Creates a position rotator for the given drawbridge toggle parameters.
+     *
+     * @param movementDirection
+     *     The direction of rotation.
+     * @param rotationPoint
+     *     The pivot point around which the drawbridge rotates.
+     * @param quarterCircles
+     *     The number of quarter circles to rotate.
+     * @param structureUid
+     *     The UID of the structure, used for error logging.
+     * @return The position rotator, or empty if {@code movementDirection} is invalid for a drawbridge.
+     */
+    public static Optional<UnaryOperator<Vector3Di>> createPositionRotator(
+        MovementDirection movementDirection,
+        Vector3Di rotationPoint,
+        int quarterCircles,
+        long structureUid)
+    {
+        if (!DrawbridgeAnimationComponent.isValidDirection(movementDirection))
         {
-            angle = quarterCircles * -MathUtil.HALF_PI;
-        }
-        else if (movementDirection == MovementDirection.SOUTH || movementDirection == MovementDirection.EAST)
-        {
-            angle = quarterCircles * MathUtil.HALF_PI;
-        }
-        else
-        {
-            log.atError().log(
-                "Invalid open direction '%s' for door: %d",
-                movementDirection.name(),
-                structure.getUid()
-            );
+            log.atError().log("Invalid open direction '%s' for door: %d", movementDirection.name(), structureUid);
             return Optional.empty();
         }
 
+        final double angle = quarterCircles * DrawbridgeAnimationComponent.getQuarterCircleAngle(movementDirection);
         if (movementDirection == MovementDirection.NORTH || movementDirection == MovementDirection.SOUTH)
-        {
-            return Optional.of(cuboid.updatePositions(vec -> vec.rotateAroundXAxis(rotationPoint, angle)));
-        }
-        else
-        {
-            return Optional.of(cuboid.updatePositions(vec -> vec.rotateAroundZAxis(rotationPoint, angle)));
-        }
+            return Optional.of(vec -> vec.rotateAroundXAxis(rotationPoint, angle));
+
+        return Optional.of(vec -> vec.rotateAroundZAxis(rotationPoint, angle));
     }
 
     @Override
@@ -88,10 +118,36 @@ public class Drawbridge implements IStructureComponent
     @Override
     public Rectangle calculateAnimationRange(IStructureConst structure)
     {
-        return calculateRotationRange(
+        final Rectangle baseRange = calculateRotationRange(
             isNorthSouthAnimated(structure),
             structure.getCuboid(),
             structure.getRequiredPropertyValue(Property.ROTATION_POINT));
+        final var chainsValue = structure.getPropertyValue(Property.DRAWBRIDGE_CHAINS);
+        final DrawbridgeChains chains = chainsValue == null ? null : chainsValue.value();
+        if (chains == null || chains.isEmpty())
+            return baseRange;
+
+        return expandRangeWithChains(baseRange, chains);
+    }
+
+    private static Rectangle expandRangeWithChains(Rectangle baseRange, DrawbridgeChains chains)
+    {
+        int minX = baseRange.getMin().x();
+        int minZ = baseRange.getMin().y();
+        int maxX = baseRange.getMax().x();
+        int maxZ = baseRange.getMax().y();
+
+        for (final DrawbridgeChain chain : chains.chains())
+        {
+            final Vector3Di fixed = chain.fixedAnchor();
+            final Vector3Di bridge = chain.bridgeAnchor();
+            minX = Math.min(minX, Math.min(fixed.x(), bridge.x()));
+            minZ = Math.min(minZ, Math.min(fixed.z(), bridge.z()));
+            maxX = Math.max(maxX, Math.max(fixed.x(), bridge.x()));
+            maxZ = Math.max(maxZ, Math.max(fixed.z(), bridge.z()));
+        }
+
+        return new Rectangle(new Vector2Di(minX, minZ), new Vector2Di(maxX, maxZ));
     }
 
     /**

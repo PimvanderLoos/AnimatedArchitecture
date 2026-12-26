@@ -1,4 +1,6 @@
-/** Tests for the rotation bounds shared by Drawbridge and Windmill structures. */
+/**
+ * Tests for the drawbridge structure type, its chain attachments, and the rotation bounds shared with windmills.
+ */
 @NullMarked
 package nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge;
 

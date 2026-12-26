@@ -116,6 +116,21 @@ public interface IStructureComponent
     Optional<Cuboid> getPotentialNewCoordinates(IStructureConst structure);
 
     /**
+     * Updates any type-specific properties after a structure completes a write-access toggle.
+     * <p>
+     * Called while holding the structure's write lock, before the updated state is persisted. The provided
+     * {@code previousSnapshot} represents the structure state before the toggle started.
+     *
+     * @param structure
+     *     The structure being updated. The caller must already hold its write lock.
+     * @param previousSnapshot
+     *     The snapshot of the structure captured before the toggle started.
+     */
+    default void updatePropertiesAfterToggle(Structure structure, StructureSnapshot previousSnapshot)
+    {
+    }
+
+    /**
      * Gets the direction the structure would go given its current state.
      *
      * @param structure
@@ -123,6 +138,19 @@ public interface IStructureComponent
      * @return The direction the structure would go if it were to be toggled.
      */
     default MovementDirection getCurrentToggleDirection(IStructureConst structure)
+    {
+        return getToggleDirection(structure);
+    }
+
+    /**
+     * Resolves the direction a structure would move if toggled from its current state.
+     *
+     * @param structure
+     *     The structure to evaluate.
+     * @return The opposite of {@link IStructureConst#getOpenDirection()} when {@link Property#OPEN_STATUS} is
+     * {@code true}, or {@link IStructureConst#getOpenDirection()} otherwise.
+     */
+    static MovementDirection getToggleDirection(IStructureConst structure)
     {
         final IPropertyValue<Boolean> openStatus = structure.getPropertyValue(Property.OPEN_STATUS);
         final MovementDirection openDirection = structure.getOpenDirection();
