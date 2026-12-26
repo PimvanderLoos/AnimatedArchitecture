@@ -11,7 +11,6 @@ import nl.pim16aap2.animatedarchitecture.core.api.IPlayer;
 import nl.pim16aap2.animatedarchitecture.core.api.IProtectionHookManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory;
-import nl.pim16aap2.animatedarchitecture.core.commands.SetOpenDirectionDelayed;
 import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
 import nl.pim16aap2.animatedarchitecture.core.localization.PersonalizedLocalizer;
 import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
@@ -31,7 +30,6 @@ import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutor
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorBoolean;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorLocation;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorOpenDirection;
-import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorString;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
 import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
@@ -45,7 +43,6 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -116,6 +113,10 @@ public class CreatorTest
             .builder())
             .thenReturn(mock(StructureAnimationRequestBuilder.IBuilderStructure.class));
 
+        final IAnimatedArchitectureToolUtil tools = mock();
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
+
         context = new ToolUser.Context(
             mock(StructureBuilder.class),
             mock(ToolUserManager.class),
@@ -123,7 +124,7 @@ public class CreatorTest
             limitsManager,
             economyManager,
             protectionHookManager,
-            mock(IAnimatedArchitectureToolUtil.class),
+            tools,
             structureAnimationRequestBuilder,
             mock(StructureActivityManager.class),
             commandFactory,
@@ -138,7 +139,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newCreatorFactory()
             .steps(
-                newStepSupplier(creator0 -> new StepExecutorString(creator0::completeNamingStep)),
+                newStepSupplier(creator0 -> new AsyncStepExecutor<>(String.class, creator0::completeNamingStep)),
                 newDefaultStep()
             )
             .create();
@@ -147,7 +148,7 @@ public class CreatorTest
         // Verify the name is indeed invalid according to the latest implementation.
         assertFalse(StringUtil.isValidStructureName(invalidName));
 
-        assertFalse(creator.handleInput(invalidName).join());
+        assertFalse(creator.handleInput(invalidName).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.invalid_name")
@@ -165,7 +166,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newCreatorFactory()
             .steps(
-                newStepSupplier(creator0 -> new StepExecutorString(creator0::completeNamingStep)),
+                newStepSupplier(creator0 -> new AsyncStepExecutor<>(String.class, creator0::completeNamingStep)),
                 newDefaultStep()
             )
             .create();
@@ -174,7 +175,7 @@ public class CreatorTest
         // Verify the name is indeed valid according to the latest implementation.
         assertTrue(StringUtil.isValidStructureName(validName));
 
-        assertTrue(creator.handleInput(validName).join());
+        assertTrue(creator.handleInput(validName).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -216,7 +217,8 @@ public class CreatorTest
         final var creator = newFirstLocationCreator();
 
         // No access to location
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MIN, creator.getWorld())).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MIN, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player).sentErrorMessage("tool_user.base.error.no_permission_for_location");
 
@@ -235,7 +237,7 @@ public class CreatorTest
 
         final var location = UnitTestUtil.getLocation(DEFAULT_MIN.toDouble().add(0.5F), creator.getWorld());
 
-        assertTrue(creator.handleInput(location).join());
+        assertTrue(creator.handleInput(location).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -253,7 +255,8 @@ public class CreatorTest
         when(protectionHookManager.canBreakBlocksInCuboid(any(), any(), any()))
             .thenReturn(CompletableFuture.completedFuture(IProtectionHookManager.HookCheckResult.allowed()));
 
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player).sentErrorMessage("tool_user.base.error.no_permission_for_location");
 
@@ -272,7 +275,8 @@ public class CreatorTest
             .thenReturn(CompletableFuture.completedFuture(IProtectionHookManager.HookCheckResult.allowed()));
         cuboidBlockedByProtectionHook();
 
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player).sentErrorMessage("tool_user.base.error.no_permission_for_location");
 
@@ -296,7 +300,8 @@ public class CreatorTest
             .thenReturn(OptionalInt.of(limit));
 
         // Not allowed, because the selected area is too big.
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.area_too_big")
@@ -320,7 +325,8 @@ public class CreatorTest
         when(limitsManager.getLimit(any(), any()))
             .thenReturn(OptionalInt.of(DEFAULT_CUBOID.getVolume()));
 
-        assertTrue(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+        assertTrue(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -336,7 +342,8 @@ public class CreatorTest
 
         when(limitsManager.getLimit(any(), any())).thenReturn(OptionalInt.empty());
 
-        assertTrue(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+        assertTrue(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -350,11 +357,11 @@ public class CreatorTest
         final var creator = newConfirmPriceCreator();
 
         // The result is true because the input 'false' was handled successfully.
-        assertTrue(creator.handleInput(false).join());
+        assertTrue(creator.handleInput(false).toCompletableFuture().join());
 
         assertThatMessageable(player).sentErrorMessage("creator.base.error.creation_cancelled");
 
-        assertEquals(1, creator.getStepsCompleted());
+        assertEquals(0, creator.getStepsCompleted());
         assertFalse(creator.isActive());
     }
 
@@ -366,7 +373,7 @@ public class CreatorTest
 
         when(economyManager.isEconomyEnabled()).thenReturn(false);
 
-        assertTrue(creator.handleInput(true).join());
+        assertTrue(creator.handleInput(true).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -383,13 +390,13 @@ public class CreatorTest
         when(economyManager.buyStructure(any(), any(), any(), anyInt()))
             .thenReturn(false);
 
-        assertTrue(creator.handleInput(true).join());
+        assertTrue(creator.handleInput(true).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.insufficient_funds")
             .withArgs("StructureType", 0D);
 
-        assertEquals(1, creator.getStepsCompleted());
+        assertEquals(0, creator.getStepsCompleted());
         assertFalse(creator.isActive());
     }
 
@@ -404,7 +411,7 @@ public class CreatorTest
         when(economyManager.buyStructure(any(), any(), any(), anyInt()))
             .thenReturn(true);
 
-        assertTrue(creator.handleInput(true).join());
+        assertTrue(creator.handleInput(true).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -421,7 +428,7 @@ public class CreatorTest
         when(economyManager.buyStructure(any(), any(), any(), anyInt()))
             .thenReturn(true);
 
-        assertTrue(creator.handleInput(true).join());
+        assertTrue(creator.handleInput(true).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -437,20 +444,11 @@ public class CreatorTest
         when(structureType.getValidMovementDirections())
             .thenReturn(EnumSet.of(MovementDirection.EAST, MovementDirection.WEST));
 
-        final var setDirectionDelayed = mock(SetOpenDirectionDelayed.class);
-        when(commandFactory.getSetOpenDirectionDelayed())
-            .thenReturn(setDirectionDelayed);
-        when(setDirectionDelayed.runDelayed(any(), any(), any(), any()))
-            .thenReturn(CompletableFuture.completedFuture(null));
-
-        assertFalse(creator.handleInput(direction).join());
+        assertFalse(creator.handleInput(direction).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.invalid_option")
             .withArgs(direction.getLocalizationKey());
-
-        Mockito.verify(setDirectionDelayed)
-            .runDelayed(any(), any(), any(), any());
 
         assertEquals(0, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -467,7 +465,7 @@ public class CreatorTest
         when(structureType.getValidMovementDirections())
             .thenReturn(EnumSet.of(MovementDirection.EAST, MovementDirection.WEST));
 
-        assertTrue(creator.handleInput(direction).join());
+        assertTrue(creator.handleInput(direction).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -515,7 +513,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newPowerBlockCreator();
 
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(10))).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(10))).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.world_mismatch");
@@ -529,7 +527,8 @@ public class CreatorTest
         final var creator = newPowerBlockCreator();
 
         assertFalse(
-            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(10), creator.getWorld())).join());
+            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(10), creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("tool_user.base.error.no_permission_for_location");
@@ -548,7 +547,7 @@ public class CreatorTest
 
         final ILocation location = UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld());
 
-        assertFalse(creator.handleInput(location).join());
+        assertFalse(creator.handleInput(location).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.powerblock_inside_structure")
@@ -572,7 +571,7 @@ public class CreatorTest
         final int lowLimit = distance - 1;
         when(limitsManager.getLimit(any(), any())).thenReturn(OptionalInt.of(lowLimit));
 
-        assertFalse(creator.handleInput(location).join());
+        assertFalse(creator.handleInput(location).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.powerblock_too_far")
@@ -596,7 +595,7 @@ public class CreatorTest
 
         when(limitsManager.getLimit(any(), any())).thenReturn(OptionalInt.of(distance));
 
-        assertTrue(creator.handleInput(location).join());
+        assertTrue(creator.handleInput(location).toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -614,7 +613,8 @@ public class CreatorTest
 
         when(limitsManager.getLimit(any(), any())).thenReturn(OptionalInt.empty());
 
-        assertTrue(creator.handleInput(UnitTestUtil.getLocation(position, creator.getWorld())).join());
+        assertTrue(creator.handleInput(UnitTestUtil.getLocation(position, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -627,7 +627,7 @@ public class CreatorTest
         UnitTestUtil.initMessageable(player);
         final var creator = newSetRotationPointCreator();
 
-        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX)).join());
+        assertFalse(creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX)).toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.world_mismatch");
@@ -644,7 +644,8 @@ public class CreatorTest
         final var creator = newSetRotationPointCreator();
 
         assertFalse(
-            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(2, 2, 2), creator.getWorld())).join());
+            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX.add(2, 2, 2), creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertThatMessageable(player)
             .sentErrorMessage("creator.base.error.invalid_rotation_point");
@@ -661,7 +662,8 @@ public class CreatorTest
         final var creator = newSetRotationPointCreator();
 
         assertTrue(
-            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld())).join());
+            creator.handleInput(UnitTestUtil.getLocation(DEFAULT_MAX, creator.getWorld()))
+            .toCompletableFuture().join());
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -678,22 +680,22 @@ public class CreatorTest
             .thenReturn(EnumSet.of(MovementDirection.EAST, MovementDirection.WEST));
 
         assertFalse(creator.isProcessIsUpdatable());
-        assertTrue(creator.handleInput(MovementDirection.EAST).join());
+        assertTrue(creator.handleInput(MovementDirection.EAST).toCompletableFuture().join());
         // The process is now updatable because the preview step supports it.
         assertTrue(creator.isProcessIsUpdatable());
 
         // Make sure that we cannot update the step after it has been completed regardless of the updatable flag.
         assertThrows(
             CompletionException.class,
-            () -> creator.handleInput(MovementDirection.WEST).join()
+            () -> creator.handleInput(MovementDirection.WEST).toCompletableFuture().join()
         );
 
         assertEquals(1, creator.getStepsCompleted());
         assertTrue(creator.isActive());
         assertEquals(MovementDirection.EAST, creator.getMovementDirection());
 
-        assertTrue(creator.update("OPEN_DIRECTION", null).join());
-        assertTrue(creator.handleInput(MovementDirection.WEST).join());
+        assertTrue(creator.update("OPEN_DIRECTION", null).toCompletableFuture().join());
+        assertTrue(creator.handleInput(MovementDirection.WEST).toCompletableFuture().join());
 
         assertEquals(2, creator.getStepsCompleted());
         assertTrue(creator.isActive());
@@ -1076,9 +1078,9 @@ public class CreatorTest
         }
 
         @Override
-        protected void giveTool()
+        protected String getToolLoreKey()
         {
-            // Do nothing
+            return "test.lore";
         }
 
         @Override

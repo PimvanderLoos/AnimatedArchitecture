@@ -46,6 +46,11 @@ public final class Constants
     public static final int COMMAND_WAITER_TIMEOUT = 60_000;
 
     /**
+     * Time allowed for command processing in seconds, starting after any delayed input is supplied.
+     */
+    public static final int COMMAND_EXECUTION_TIMEOUT_SECONDS = 10;
+
+    /**
      * The name of this plugin.
      */
     public static final String PLUGIN_NAME = "AnimatedArchitecture";

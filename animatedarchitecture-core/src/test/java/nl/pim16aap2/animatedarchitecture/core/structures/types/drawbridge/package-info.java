@@ -1,5 +1,5 @@
 /**
- * Unit tests for the drawbridge structure type and its chain attachments.
+ * Tests for the drawbridge structure type, its chain attachments, and the rotation bounds shared with windmills.
  */
 @NullMarked
 package nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge;

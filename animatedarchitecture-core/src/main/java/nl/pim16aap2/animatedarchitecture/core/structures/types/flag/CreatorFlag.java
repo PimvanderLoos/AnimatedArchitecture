@@ -75,9 +75,9 @@ public class CreatorFlag extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.flag.stick_lore");
+        return "creator.flag.stick_lore";
     }
 
     @Override

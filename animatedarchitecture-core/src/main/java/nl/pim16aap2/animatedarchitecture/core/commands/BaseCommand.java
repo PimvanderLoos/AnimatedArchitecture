@@ -1,5 +1,6 @@
 package nl.pim16aap2.animatedarchitecture.core.commands;
 
+import com.google.errorprone.annotations.CheckReturnValue;
 import lombok.CustomLog;
 import lombok.Getter;
 import lombok.ToString;
@@ -17,12 +18,14 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureAttribute;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetriever;
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetrieverFactory;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.event.Level;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -148,11 +151,12 @@ public abstract class BaseCommand
     }
 
     /**
-     * Executes the command.
+     * Executes the command with the default timeout. Logs failures and informs the sender when needed.
      *
-     * @return The result of the execution.
+     * @return A stage that completes normally after execution or failure handling.
      */
-    public final CompletableFuture<?> run()
+    @CheckReturnValue
+    public final CompletionStage<?> run()
     {
         return runWithRawResult().exceptionally(this::handleRunException);
     }
@@ -184,42 +188,35 @@ public abstract class BaseCommand
      *     The timeout.
      * @param timeUnit
      *     The time unit of the timeout.
-     * @return The result of the execution.
+     * @return A read-only view of the execution, including failures and timeouts. A timeout does not cancel
+     * work already in progress.
      */
-    public final CompletableFuture<?> runWithRawResult(int timeout, TimeUnit timeUnit)
+    @CheckReturnValue
+    public final CompletionStage<?> runWithRawResult(int timeout, TimeUnit timeUnit)
     {
-        return runWithRawResult().orTimeout(timeout, timeUnit);
+        return CompletableFuture.completedFuture(null)
+            .thenComposeAsync(ignored -> runWithRawResult0(), executor.getVirtualExecutor())
+            .orTimeout(timeout, timeUnit)
+            .minimalCompletionStage();
     }
 
     /**
-     * Executes the command.
+     * Executes the command with the default processing timeout plus time reserved for structure selection.
      * <p>
      * This method is the same as {@link #run()}, but it does not handle exceptions. This is useful if you want to
      * handle exceptions yourself.
      *
      * @return The result of the execution.
      */
-    @SuppressWarnings("FutureReturnValueIgnored") // It's safe to ignore the result of the last whenComplete here.
-    public final CompletableFuture<?> runWithRawResult()
+    @CheckReturnValue
+    public final CompletionStage<?> runWithRawResult()
     {
-        final CompletableFuture<?> ret = new CompletableFuture<>();
+        return runWithRawResult(getDefaultTimeoutSeconds(), TimeUnit.SECONDS);
+    }
 
-        CompletableFuture
-            .completedFuture(null)
-            .thenComposeAsync(__ -> this.runWithRawResult0(), executor.getVirtualExecutor())
-            .whenComplete((val, throwable) ->
-            {
-                if (throwable == null)
-                {
-                    ret.complete(null);
-                    return;
-                }
-
-                log.atTrace().withCause(throwable).log("Failed to run command: %s", this);
-                ret.completeExceptionally(new RuntimeException(throwable));
-            });
-
-        return ret;
+    int getDefaultTimeoutSeconds()
+    {
+        return Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS;
     }
 
     private CompletableFuture<?> runWithRawResult0()
@@ -264,11 +261,13 @@ public abstract class BaseCommand
      */
     protected final CompletableFuture<?> startExecution()
     {
-        return hasPermission().thenAcceptAsync(this::handlePermissionResult, executor.getVirtualExecutor());
+        return hasPermission().copy()
+            .orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .thenComposeAsync(this::handlePermissionResult, executor.getVirtualExecutor());
     }
 
     @VisibleForTesting
-    final void handlePermissionResult(PermissionsStatus permissionResult)
+    final CompletionStage<?> handlePermissionResult(PermissionsStatus permissionResult)
     {
         if (!permissionResult.hasAnyPermission())
         {
@@ -279,14 +278,7 @@ public abstract class BaseCommand
                 String.format("CommandSender %s does not have permission to run command: %s", commandSender, this)
             );
         }
-        try
-        {
-            executeCommand(permissionResult).get(30, java.util.concurrent.TimeUnit.MINUTES);
-        }
-        catch (Exception e)
-        {
-            throw new RuntimeException("Encountered issue running command: " + this, e);
-        }
+        return executeCommand(permissionResult);
     }
 
     /**
@@ -297,9 +289,9 @@ public abstract class BaseCommand
      *
      * @param permissions
      *     Whether the {@link ICommandSender} has user and/or admin permissions.
-     * @return The future of the command execution.
+     * @return The stage that completes when the command has finished.
      */
-    protected abstract CompletableFuture<?> executeCommand(PermissionsStatus permissions);
+    protected abstract CompletionStage<?> executeCommand(PermissionsStatus permissions);
 
     /**
      * Ensures the command is logged.

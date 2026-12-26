@@ -121,8 +121,10 @@ To also run all the tests, static analysis tools etc., you can run the following
 
 ```mvn -P=errorprone test package checkstyle:checkstyle pmd:check```
 
-The `AnimatedArchitecture-Spigot.jar` file can then be found
-in `animatedarchitecture-spigot/spigot-core/target/AnimatedArchitecture-Spigot.jar`.
+The plugin JAR is written to `animatedarchitecture-spigot/spigot-packager/target/AnimatedArchitecture-Spigot.jar`.
+
+For changes to the plugin, see the [architecture guide](docs/development/architecture.md),
+[Java conventions](docs/development/java-conventions.md) and [testing guide](docs/development/testing.md).
 
 ## Developers
 

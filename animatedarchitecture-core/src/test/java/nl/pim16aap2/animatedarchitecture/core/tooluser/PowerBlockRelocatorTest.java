@@ -72,6 +72,10 @@ class PowerBlockRelocatorTest
 
         final ToolUser.Context context = mock(ToolUser.Context.class, Answers.RETURNS_MOCKS);
         when(context.getProtectionHookManager()).thenReturn(hookManager);
+        final var tools = context.getAnimatedArchitectureToolUtil();
+        when(context.getAnimatedArchitectureToolUtil()).thenReturn(tools);
+        when(tools.giveToPlayer(any(), anyString(), anyString())).thenReturn(CompletableFuture.completedStage(null));
+        when(tools.removeTool(any())).thenReturn(CompletableFuture.completedStage(null));
 
         final var assistedStepFactory =
             new AssistedFactoryMocker<>(Step.Factory.class, Step.Factory.IFactory.class).getFactory();
@@ -139,7 +143,7 @@ class PowerBlockRelocatorTest
         when(location.getWorld()).thenReturn(world);
         when(location.getPosition()).thenReturn(new Vector3Di(0, 0, 0));
 
-        assertTrue(relocator.handleInput(location).join());
+        assertTrue(relocator.handleInput(location).toCompletableFuture().join());
 
         Mockito.verify(structure).syncData();
     }
@@ -153,7 +157,7 @@ class PowerBlockRelocatorTest
         when(location.getWorld()).thenReturn(world);
         when(location.getPosition()).thenReturn(currentPowerBlockLoc);
 
-        assertTrue(relocator.handleInput(location).join());
+        assertTrue(relocator.handleInput(location).toCompletableFuture().join());
 
         Mockito.verify(structure, Mockito.never()).syncData();
     }

@@ -1,5 +1,5 @@
 /**
- * Unit tests for Spigot animation components, including drawbridge chain geometry, rendering and animation hooks.
+ * Tests for the Bukkit block data, display implementations, and drawbridge chain rendering/animation hooks.
  */
 @NullMarked
 package nl.pim16aap2.animatedarchitecture.spigot.core.animation;

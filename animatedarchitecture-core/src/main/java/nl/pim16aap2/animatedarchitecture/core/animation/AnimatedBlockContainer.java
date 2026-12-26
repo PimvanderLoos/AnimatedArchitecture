@@ -8,14 +8,13 @@ import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlock;
 import nl.pim16aap2.animatedarchitecture.core.api.animatedblock.IAnimatedBlockFactory;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureSnapshot;
-import nl.pim16aap2.animatedarchitecture.core.util.vector.IVector3D;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Function;
+import java.util.function.Consumer;
 
 /**
  * Represents an implementation of {@link IAnimatedBlockContainer} for animated blocks that affect the world.
@@ -172,7 +171,7 @@ public class AnimatedBlockContainer implements IAnimatedBlockContainer
         animatedBlocks.forEach(block -> block.getAnimatedBlockData().postProcessStructureRemoval());
     }
 
-    private void putBlocks(Function<IAnimatedBlock, IVector3D> mapper)
+    private void putBlocks(Consumer<IAnimatedBlock> placement)
     {
         executor.assertMainThread("Blocks cannot be placed asynchronously!");
 
@@ -180,16 +179,15 @@ public class AnimatedBlockContainer implements IAnimatedBlockContainer
         // the blocks from bottom to top (to prevent blocks from falling down).
         getAnimatedBlocks()
             .reversed()
-            .forEach(animatedBlock -> putBlock(mapper, animatedBlock));
+            .forEach(animatedBlock -> putBlock(placement, animatedBlock));
         privateAnimatedBlocks.clear();
     }
 
-    private void putBlock(Function<IAnimatedBlock, IVector3D> mapper, IAnimatedBlock animatedBlock)
+    private void putBlock(Consumer<IAnimatedBlock> placement, IAnimatedBlock animatedBlock)
     {
         try
         {
-            final IVector3D goalPos = mapper.apply(animatedBlock).toInteger();
-            animatedBlock.getAnimatedBlockData().putBlock(goalPos);
+            placement.accept(animatedBlock);
         }
         catch (Exception e)
         {
@@ -208,12 +206,12 @@ public class AnimatedBlockContainer implements IAnimatedBlockContainer
     @Override
     public void restoreBlocksOnFailure()
     {
-        putBlocks(animatedBlock -> animatedBlock.getStartPosition().position());
+        putBlocks(block -> block.getAnimatedBlockData().restoreOriginalBlock());
     }
 
     @Override
     public void handleAnimationCompletion()
     {
-        putBlocks(animatedBlock -> animatedBlock.getFinalPosition().position());
+        putBlocks(block -> block.getAnimatedBlockData().putBlock(block.getFinalPosition().position().toInteger()));
     }
 }

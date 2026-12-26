@@ -1,12 +1,11 @@
 package nl.pim16aap2.animatedarchitecture.core.commands;
 
+import com.google.errorprone.annotations.CheckReturnValue;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
-import lombok.AccessLevel;
 import lombok.CustomLog;
 import lombok.EqualsAndHashCode;
-import lombok.Getter;
 import lombok.ToString;
 import lombok.experimental.ExtensionMethod;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
@@ -20,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -79,14 +79,24 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
      */
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
-    @Getter(AccessLevel.PROTECTED)
-    private final CompletableFuture<?> commandOutput;
+    private final CompletionStage<?> commandOutput;
+
+    /**
+     * Observes both the input wait and the resulting command execution.
+     */
+    @CheckReturnValue
+    CompletionStage<?> getCommandOutput()
+    {
+        return commandOutput;
+    }
 
     /**
      * Constructs a new delayed request for additional input for a command.
      *
      * @param timeout
      *     The amount of time (in milliseconds) before this request times out.
+     * @param processingTimeoutSeconds
+     *     The time allowed to process an accepted answer, including any subsequent structure selection.
      * @param commandSender
      *     See {@link BaseCommand#getCommandSender()}.
      * @param commandDefinition
@@ -104,9 +114,10 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
     @AssistedInject
     DelayedCommandInputRequest(
         @Assisted long timeout,
+        @Assisted int processingTimeoutSeconds,
         @Assisted ICommandSender commandSender,
         @Assisted CommandDefinition commandDefinition,
-        @Assisted Function<T, CompletableFuture<?>> executorFunction,
+        @Assisted Function<T, CompletionStage<?>> executorFunction,
         @Assisted @Nullable Supplier<String> initMessageSupplier,
         @Assisted Class<T> inputClass,
         @Assisted @Nullable ContextProvider contextSupplier,
@@ -122,13 +133,10 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
 
         log.atTrace().log("Started delayed input request for command: %s", this);
 
-        final var commandOutputFuture = constructOutput(executorFunction);
-
-        if (contextSupplier == null)
-            this.commandOutput = commandOutputFuture;
-        else
-            this.commandOutput = commandOutputFuture
-                .withExceptionContext(contextSupplier::getContext);
+        final var output = constructOutput(executor, executorFunction, processingTimeoutSeconds);
+        this.commandOutput = contextSupplier == null ?
+            output.minimalCompletionStage() :
+            output.withExceptionContext(contextSupplier::getContext).minimalCompletionStage();
 
         init();
     }
@@ -148,28 +156,26 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
             commandSender.sendMessage(commandSender.newText().append(initMessage, TextType.INFO));
     }
 
-    /**
-     * Constructs the command output future.
-     * <p>
-     * This method sets up a pipeline that will:
-     * <ol>
-     *     <li>Wait for the input result</li>
-     *     <li>Apply the executor function to the input if present</li>
-     *     <li>Handle any exceptions that occur during processing</li>
-     * </ol>
-     *
-     * @param executorFunction
-     *     The function to execute with the input value when it becomes available
-     * @return A CompletableFuture representing the command execution
-     */
-    private CompletableFuture<?> constructOutput(Function<T, CompletableFuture<?>> executorFunction)
+    private CompletableFuture<?> constructOutput(
+        IExecutor executor,
+        Function<T, CompletionStage<?>> executorFunction,
+        int processingTimeoutSeconds)
     {
         return getInputResult()
-            .thenCompose(input -> input.map(executorFunction).orElse(CompletableFuture.completedFuture(null)))
+            .thenCompose(input ->
+            {
+                if (input.isEmpty())
+                    return CompletableFuture.completedFuture(null);
+
+                // Include invocation itself in the processing deadline, even if it blocks before returning a stage.
+                return CompletableFuture.completedFuture(input.get())
+                    .thenComposeAsync(value -> executorFunction.apply(value), executor.getVirtualExecutor())
+                    .orTimeout(processingTimeoutSeconds, TimeUnit.SECONDS);
+            })
             .withExceptionContext("Delayed input request %s", this);
     }
 
-    private CompletableFuture<?> handleIllegalInput(Object input)
+    private void handleIllegalInput(Object input)
     {
         commandSender.sendError(
             "commands.base.error.unexpected_input_type",
@@ -180,36 +186,33 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
             "Unexpected input type: " + input.getClass().getName() + " for request: " + this);
     }
 
+    boolean isFor(CommandDefinition command)
+    {
+        return commandDefinition.equals(command);
+    }
+
     /**
-     * Provides the input object as input for this input request. See {@link DelayedInputRequest#set(Object)}.
-     * <p>
-     * If the provided input is not of the correct type as defined by {@link #inputClass}, a future containing a null
-     * value is returned to indicate incorrect input type.
+     * Supplies the input and starts the processing timeout without blocking the caller.
      *
      * @param input
      *     The input object to provide.
-     * @return When the input is of the correct type, {@link #commandOutput} is returned, otherwise an exception is
-     * thrown (not as a future).
+     * @return The command result, including failures and processing timeouts.
      *
-     * @throws IllegalArgumentException
+     * @throws InvalidCommandInputException
      *     If the input object is not of the correct type.
      */
-    public CompletableFuture<?> provide(Object input)
+    @CheckReturnValue
+    public CompletionStage<?> provide(Object input)
     {
         if (!inputClass.isInstance(input))
-            return handleIllegalInput(input);
+            handleIllegalInput(input);
 
-        //noinspection unchecked
-        super.set((T) input);
-
-        return CompletableFuture.completedFuture(null)
-            .thenApply(val ->
-            {
-                // Join the command output future to ensure that the command is executed before returning
-                // the result. This is necessary to ensure that the input has been fully 'provided' before
-                // returning the result.
-                return commandOutput.join();
-            });
+        if (!trySet(inputClass.cast(input)))
+        {
+            commandSender.sendError("commands.base.error.not_waiting");
+            return CompletableFuture.completedStage(null);
+        }
+        return commandOutput;
     }
 
     /**
@@ -258,6 +261,8 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
          *
          * @param timeout
          *     The amount of time (in milliseconds) before this request times out.
+         * @param processingTimeoutSeconds
+         *     The time allowed to process an accepted answer, including any subsequent structure selection.
          * @param commandSender
          *     The command sender who will provide the input.
          * @param commandDefinition
@@ -275,9 +280,10 @@ public final class DelayedCommandInputRequest<T> extends DelayedInputRequest<T>
         @SuppressWarnings("NullableProblems")
         DelayedCommandInputRequest<T> create(
             long timeout,
+            int processingTimeoutSeconds,
             ICommandSender commandSender,
             CommandDefinition commandDefinition,
-            Function<T, CompletableFuture<?>> executorFunction,
+            Function<T, CompletionStage<?>> executorFunction,
             @Assisted @Nullable Supplier<String> initMessageSupplier,
             Class<T> inputClass,
             @Assisted @Nullable ContextProvider contextSupplier

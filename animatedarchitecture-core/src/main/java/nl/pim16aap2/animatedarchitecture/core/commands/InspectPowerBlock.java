@@ -52,11 +52,10 @@ public class InspectPowerBlock extends BaseCommand
     @Override
     protected CompletableFuture<?> executeCommand(PermissionsStatus permissions)
     {
-        toolUserManager.startToolUser(
-            inspectPowerBlockFactory.create((IPlayer) getCommandSender(), permissions.hasAdminPermission()),
-            Constants.STRUCTURE_CREATOR_TIME_LIMIT
-        );
-        return CompletableFuture.completedFuture(null);
+        final var toolUser = inspectPowerBlockFactory.create(
+            (IPlayer) getCommandSender(), permissions.hasAdminPermission());
+        toolUserManager.startToolUser(toolUser, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
+        return toolUser.getInitialization().toCompletableFuture();
     }
 
     /**

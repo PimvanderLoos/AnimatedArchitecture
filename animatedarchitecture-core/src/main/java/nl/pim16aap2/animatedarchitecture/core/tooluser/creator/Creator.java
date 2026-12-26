@@ -36,7 +36,6 @@ import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.AsyncStepExe
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorBoolean;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorLocation;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorOpenDirection;
-import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorString;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.stepexecutor.StepExecutorVoid;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
@@ -45,6 +44,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.MovementDirection;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
 import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import nl.pim16aap2.animatedarchitecture.core.util.vector.Vector3Di;
+import org.jetbrains.annotations.CheckReturnValue;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
@@ -52,6 +52,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -62,6 +63,9 @@ import java.util.concurrent.TimeUnit;
 @ExtensionMethod(CompletableFutureExtensions.class)
 public abstract class Creator extends ToolUser
 {
+    private static final String REVIEW_RESULT = "REVIEW_RESULT";
+    private static final String CONFIRM_STRUCTURE_PRICE = "CONFIRM_STRUCTURE_PRICE";
+
     protected final LimitsManager limitsManager;
 
     protected final StructureBuilder structureBuilder;
@@ -241,12 +245,15 @@ public abstract class Creator extends ToolUser
 
         factoryProvideName = stepFactory
             .stepName(localizer, "SET_NAME")
-            .stepExecutor(new StepExecutorString(this::completeNamingStep))
-            .propertyName(localizer.getMessage("creator.base.property.type"))
+            .stepExecutor(new AsyncStepExecutor<>(String.class, this::completeNamingStep))
+            .propertyName(localizer.getMessage("creator.base.property.name"))
             .propertyValueSupplier(this::getName)
             .updatable(true)
             .textSupplier(text -> text.append(
-                localizer.getMessage("creator.base.give_name"), TextType.SUCCESS, getStructureArg()));
+                localizer.getMessage("creator.base.give_name"),
+                TextType.SUCCESS,
+                getStructureArg(),
+                arg -> arg.highlight(player.formatCommand(config.primaryCommandName(), "SetName"))));
 
         factoryProvideFirstPos = stepFactory
             .stepName(localizer, "SET_FIRST_POS")
@@ -304,13 +311,13 @@ public abstract class Creator extends ToolUser
             .textSupplier(this::setOpenDirectionTextSupplier);
 
         factoryReviewResult = stepFactory
-            .stepName(localizer, "REVIEW_RESULT")
-            .stepExecutor(new StepExecutorBoolean(ignored -> true))
+            .stepName(localizer, REVIEW_RESULT)
+            .stepExecutor(new StepExecutorBoolean(this::completeReview))
             .stepPreparation(this::prepareReviewResult)
             .textSupplier(this::reviewResultTextSupplier);
 
         factoryConfirmPrice = stepFactory
-            .stepName(localizer, "CONFIRM_STRUCTURE_PRICE")
+            .stepName(localizer, CONFIRM_STRUCTURE_PRICE)
             .stepExecutor(new StepExecutorBoolean(this::confirmPrice))
             .skipCondition(this::skipConfirmPrice)
             .textSupplier(this::confirmPriceTextSupplier)
@@ -325,12 +332,17 @@ public abstract class Creator extends ToolUser
     }
 
     @Override
-    protected synchronized void init()
+    protected synchronized CompletableFuture<Void> prepareSession()
     {
-        super.init();
+        if (name == null)
+            return prepareCurrentStep().thenApply(ignored -> null);
 
-        if (name == null || !handleInput(name).join())
-            runWithLock(this::prepareCurrentStep).join();
+        // Only a validated name is kept for a clickable delivery retry.
+        final String suppliedName = name;
+        name = null;
+        return handleInputWithLock(suppliedName)
+            .thenCompose(ignored -> isActive() && getName() == null ?
+                prepareCurrentStep().thenApply(prepared -> null) : CompletableFuture.completedFuture(null));
     }
 
     /**
@@ -400,22 +412,19 @@ public abstract class Creator extends ToolUser
      *     The name of the step to update.
      * @param stepValue
      *     The value to update the step with.
-     * @return A {@link CompletableFuture} that completes when the step has been updated.
-     *
-     * @throws IllegalStateException
-     *     If the process is not in an updatable state.
+     * @return Whether editing started. Invalid or stale requests leave the current step unchanged.
      */
-    public final synchronized CompletableFuture<Boolean> update(String stepName, @Nullable Object stepValue)
+    @CheckReturnValue
+    public final CompletionStage<Boolean> update(String stepName, @Nullable Object stepValue)
     {
-        if (!processIsUpdatable)
-            throw new IllegalStateException(
-                "Trying to update step " + stepName + " with value " + stepValue +
-                    " while the process is not in an updatable state!");
-        processIsUpdatable = false;
-
         return runWithLock(
             () ->
             {
+                if (!beginUpdate(stepName))
+                {
+                    getPlayer().sendError("creator.base.error.invalid_option", arg -> arg.highlight(stepName));
+                    return CompletableFuture.completedFuture(false);
+                }
                 insertStep(stepName);
                 return prepareCurrentStep();
             })
@@ -424,7 +433,47 @@ public abstract class Creator extends ToolUser
                 stepName,
                 stepValue,
                 this
-            );
+            )
+            .minimalCompletionStage();
+    }
+
+    private synchronized boolean beginUpdate(String stepName)
+    {
+        if (!isActive() || !processIsUpdatable || getAllSteps().stream()
+            .noneMatch(step -> step.isUpdatable() && step.getName().equals(stepName)))
+            return false;
+        processIsUpdatable = false;
+        return true;
+    }
+
+    /**
+     * Confirms a review or price prompt. Clickable prompts identify their step so a repeated review click
+     * cannot accept a subsequent purchase. A manually typed confirmation may omit the step name.
+     *
+     * @param stepName The step named by the prompt, or null for a manual confirmation.
+     * @return Whether the confirmation was accepted.
+     */
+    @CheckReturnValue
+    public final CompletionStage<Boolean> confirm(@Nullable String stepName)
+    {
+        return runWithLock(() ->
+        {
+            final String current = getCurrentStep().map(Step::getName).orElse("");
+            if (!isActive() || !(REVIEW_RESULT.equals(current) || CONFIRM_STRUCTURE_PRICE.equals(current)) ||
+                (stepName != null && !stepName.equals(current)))
+            {
+                getPlayer().sendError("commands.confirm.error.no_confirmation_request");
+                return CompletableFuture.completedFuture(false);
+            }
+            return handleInputWithLock(true);
+        }).minimalCompletionStage();
+    }
+
+    private synchronized boolean completeReview(boolean confirmed)
+    {
+        if (confirmed)
+            processIsUpdatable = false;
+        return confirmed;
     }
 
     /**
@@ -457,7 +506,6 @@ public abstract class Creator extends ToolUser
         commandFactory
             .getSetOpenStatusDelayed()
             .runDelayed(getPlayer(), this, this::handleInput, null)
-            .orTimeout(10, TimeUnit.SECONDS)
             .handleExceptional(ex -> handleExceptional(ex, "prepare_set_open_status"));
     }
 
@@ -469,7 +517,6 @@ public abstract class Creator extends ToolUser
         commandFactory
             .getSetOpenDirectionDelayed()
             .runDelayed(getPlayer(), this, this::handleInput, null)
-            .orTimeout(10, TimeUnit.SECONDS)
             .handleExceptional(ex -> handleExceptional(ex, "prepare_set_open_direction"));
     }
 
@@ -547,45 +594,18 @@ public abstract class Creator extends ToolUser
      */
     protected synchronized boolean completeCreationProcess()
     {
-        removeTool();
         if (super.isActive())
             insertStructure(constructStructure());
         structureActivityManager.stopAnimators(this.structureID.getId());
         return true;
     }
 
-    private synchronized void giveTool0()
-    {
-        if (!super.setPlayerHasTool(true))
-            giveTool();
-    }
-
     /**
-     * Adds the AnimatedArchitecture tool from the player's inventory.
+     * Selects the instructions displayed on this creator's tool.
      *
-     * @param nameKey
-     *     The localization key of the name of the tool.
-     * @param loreKey
-     *     The localization key of the lore of the tool.
+     * @return The localization key of the tool lore.
      */
-    protected final void giveTool(String nameKey, String loreKey)
-    {
-        super.giveTool(
-            nameKey,
-            loreKey,
-            getPlayer().newText().append(
-                localizer.getMessage("creator.base.received_tool"),
-                TextType.INFO,
-                getStructureArg())
-        );
-    }
-
-    /**
-     * Method used to give the AnimatedArchitecture tool to the user.
-     * <p>
-     * Overriding methods may call {@link #giveTool(String, String, Text)}.
-     */
-    protected abstract void giveTool();
+    protected abstract String getToolLoreKey();
 
     /**
      * Completes the naming step for this {@link Creator}. This means that it'll set the name, go to the next step, and
@@ -598,7 +618,7 @@ public abstract class Creator extends ToolUser
      *     The desired name of the structure.
      * @return True if the naming step was finished successfully.
      */
-    protected synchronized boolean completeNamingStep(String str)
+    protected synchronized CompletableFuture<Boolean> completeNamingStep(String str)
     {
         if (!StringUtil.isValidStructureName(str))
         {
@@ -608,12 +628,25 @@ public abstract class Creator extends ToolUser
                 arg -> arg.highlight(str),
                 arg -> arg.localizedHighlight(getStructureType())
             );
-            return false;
+            return CompletableFuture.completedFuture(false);
         }
 
         name = str;
-        giveTool0();
-        return true;
+        if (playerHasTool())
+            return CompletableFuture.completedFuture(true);
+
+        return giveTool("tool_user.base.stick_name", getToolLoreKey(),
+            getPlayer().newText().append(
+                localizer.getMessage("creator.base.received_tool"), TextType.INFO, getStructureArg()))
+            .thenApply(ignored -> playerHasTool());
+    }
+
+    @Override
+    protected synchronized void onInventoryFull()
+    {
+        final String retry = getPlayer().formatCommand(
+            config.primaryCommandName(), "SetName %s", Util.requireNonNull(name, "Name"));
+        getPlayer().sendError("creator.base.error.inventory_full", arg -> arg.clickable(retry, retry));
     }
 
     /**
@@ -777,7 +810,6 @@ public abstract class Creator extends ToolUser
                 "creator.base.error.invalid_option",
                 arg -> arg.localizedHighlight(direction.getLocalizationKey())
             );
-            prepareSetOpenDirection();
             return false;
         }
         movementDirection = direction;
@@ -1051,7 +1083,8 @@ public abstract class Creator extends ToolUser
         );
 
         for (final Step step : getAllSteps())
-            step.appendPropertyText(getPlayer().newText());
+            step.appendPropertyText(text, stepName ->
+                getPlayer().formatCommand(config.primaryCommandName(), "UpdateCreator %s", stepName));
 
         text.append(
             localizer.getMessage("creator.base.review_result.footer"),
@@ -1059,7 +1092,7 @@ public abstract class Creator extends ToolUser
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.review_result.footer.arg0.message"),
                 TextType.CLICKABLE_CONFIRM,
-                getPlayer().formatCommand(config.primaryCommandName(), "confirm"),
+                getPlayer().formatCommand(config.primaryCommandName(), "confirm %s", REVIEW_RESULT),
                 localizer.getMessage("creator.base.review_result.footer.arg0.hint")),
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.review_result.footer.arg1.message"),
@@ -1082,7 +1115,7 @@ public abstract class Creator extends ToolUser
             arg -> arg.clickable(
                 localizer.getMessage("creator.base.confirm_structure_price.arg2.message"),
                 TextType.CLICKABLE_CONFIRM,
-                getPlayer().formatCommand(config.primaryCommandName(), "confirm"),
+                getPlayer().formatCommand(config.primaryCommandName(), "confirm %s", CONFIRM_STRUCTURE_PRICE),
                 localizer.getMessage("creator.base.confirm_structure_price.arg2.hint")),
 
             arg -> arg.clickable(

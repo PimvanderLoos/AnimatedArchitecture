@@ -64,8 +64,8 @@ public class CreatorWindMill extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.windmill.stick_lore");
+        return "creator.windmill.stick_lore";
     }
 }

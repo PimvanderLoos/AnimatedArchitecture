@@ -70,7 +70,7 @@ class CommandExecutor
         {
             commandFactory
                 .newAddOwner(commandSender, structureRetriever, newOwner, permissionLevel)
-                .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .runWithRawResult()
                 .handleExceptional(ex -> handleException(context, ex, "addOwner"));
         }
         else
@@ -79,7 +79,6 @@ class CommandExecutor
             commandFactory
                 .getAddOwnerDelayed()
                 .provideDelayedInput(commandSender, data)
-                .orTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .handleExceptional(ex -> handleException(context, ex, "addOwner"));
         }
     }
@@ -88,15 +87,17 @@ class CommandExecutor
     {
         commandFactory
             .newCancel(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "cancel"));
     }
 
     void confirm(CommandContext<ICommandSender> context)
     {
-        commandFactory
-            .newConfirm(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        final String stepName = PARAM_STEP_NAME.getNullable(context);
+        final var command = stepName == null ?
+            commandFactory.newConfirm(context.getSender()) :
+            commandFactory.newConfirm(context.getSender(), stepName);
+        command.runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "confirm"));
     }
 
@@ -104,7 +105,7 @@ class CommandExecutor
     {
         commandFactory
             .newDebug(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "debug"));
     }
 
@@ -113,7 +114,7 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newDelete(context.getSender(), structureRetriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "delete"));
     }
 
@@ -122,7 +123,7 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newInfo(context.getSender(), structureRetriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "info"));
     }
 
@@ -130,8 +131,8 @@ class CommandExecutor
     {
         commandFactory
             .newInspectPowerBlock(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "inspectPowerBlock"));
+            .run()
+            .logExceptions();
     }
 
     void listStructures(CommandContext<ICommandSender> context)
@@ -146,7 +147,7 @@ class CommandExecutor
             .asRetriever();
         commandFactory
             .newListStructures(context.getSender(), retriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "listStructures"));
     }
 
@@ -157,7 +158,7 @@ class CommandExecutor
         final boolean sendUpdatedInfo = PARAM_SEND_UPDATED_INFO.getOrDefault(context, false);
         commandFactory
             .newLock(context.getSender(), structureRetriever, lockStatus, sendUpdatedInfo)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "lock"));
     }
 
@@ -172,7 +173,7 @@ class CommandExecutor
             targetPlayer = commandSender.getPlayer().orElseThrow(IllegalArgumentException::new);
 
         commandFactory.newMenu(commandSender, targetPlayer)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "menu"));
     }
 
@@ -181,8 +182,8 @@ class CommandExecutor
         final StructureRetriever structureRetriever = PARAM_STRUCTURE_RETRIEVER.get(context);
         commandFactory
             .newMovePowerBlock(context.getSender(), structureRetriever)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "movePowerBlock"));
+            .run()
+            .logExceptions();
     }
 
     void addChain(CommandContext<ICommandSender> context)
@@ -223,8 +224,8 @@ class CommandExecutor
         final String structureName = PARAM_STRUCTURE_NAME.getNullable(context);
         commandFactory
             .newNewStructure(context.getSender(), structureType, structureName)
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "newStructure"));
+            .run()
+            .logExceptions();
     }
 
     void removeOwner(CommandContext<ICommandSender> context)
@@ -237,7 +238,7 @@ class CommandExecutor
         {
             commandFactory
                 .newRemoveOwner(commandSender, structureRetriever, targetPlayer)
-                .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .runWithRawResult()
                 .handleExceptional(ex -> handleException(context, ex, "removeOwner"));
         }
         else
@@ -245,7 +246,6 @@ class CommandExecutor
             commandFactory
                 .getRemoveOwnerDelayed()
                 .provideDelayedInput(commandSender, targetPlayer)
-                .orTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .handleExceptional(ex -> handleException(context, ex, "removeOwner"));
         }
     }
@@ -253,7 +253,7 @@ class CommandExecutor
     void restart(CommandContext<ICommandSender> context)
     {
         commandFactory.newRestart(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "restart"));
     }
 
@@ -266,13 +266,12 @@ class CommandExecutor
         if (structureRetriever != null)
             commandFactory
                 .newSetBlocksToMove(commandSender, structureRetriever, blocksToMove)
-                .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .runWithRawResult()
                 .handleExceptional(ex -> handleException(context, ex, "setBlocksToMove"));
         else
             commandFactory
                 .getSetBlocksToMoveDelayed()
                 .provideDelayedInput(commandSender, blocksToMove)
-                .orTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .handleExceptional(ex -> handleException(context, ex, "setBlocksToMove"));
     }
 
@@ -280,8 +279,8 @@ class CommandExecutor
     {
         commandFactory
             .newSetName(context.getSender(), PARAM_NAME.get(context))
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .handleExceptional(ex -> handleException(context, ex, "setName"));
+            .run()
+            .logExceptions();
     }
 
     void setOpenStatus(CommandContext<ICommandSender> context)
@@ -294,13 +293,12 @@ class CommandExecutor
         if (structureRetriever != null)
             commandFactory
                 .newSetOpenStatus(commandSender, structureRetriever, isOpen, sendUpdatedInfo)
-                .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .runWithRawResult()
                 .handleExceptional(ex -> handleException(context, ex, "setOpenStatus"));
         else
             commandFactory
                 .getSetOpenStatusDelayed()
                 .provideDelayedInput(commandSender, isOpen)
-                .orTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .handleExceptional(ex -> handleException(context, ex, "setOpenStatus"));
     }
 
@@ -314,13 +312,12 @@ class CommandExecutor
         if (structureRetriever != null)
             commandFactory
                 .newSetOpenDirection(commandSender, structureRetriever, direction, sendUpdatedInfo)
-                .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .runWithRawResult()
                 .handleExceptional(ex -> handleException(context, ex, "setOpenDirection"));
         else
             commandFactory
                 .getSetOpenDirectionDelayed()
                 .provideDelayedInput(commandSender, direction)
-                .orTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .handleExceptional(ex -> handleException(context, ex, "setOpenDirection"));
     }
 
@@ -328,7 +325,7 @@ class CommandExecutor
     {
         commandFactory
             .newSpecify(context.getSender(), PARAM_DATA.get(context))
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "specify"));
     }
 
@@ -336,7 +333,7 @@ class CommandExecutor
     {
         commandFactory
             .newStopStructures(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "stopStructures"));
     }
 
@@ -392,7 +389,7 @@ class CommandExecutor
     {
         commandFactory
             .newVersion(context.getSender())
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "version"));
     }
 
@@ -405,7 +402,7 @@ class CommandExecutor
                 context.getSender(),
                 PARAM_STEP_NAME.get(context),
                 PARAM_STEP_VALUE.getNullable(context))
-            .runWithRawResult(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .runWithRawResult()
             .handleExceptional(ex -> handleException(context, ex, "updateCreator"));
     }
 

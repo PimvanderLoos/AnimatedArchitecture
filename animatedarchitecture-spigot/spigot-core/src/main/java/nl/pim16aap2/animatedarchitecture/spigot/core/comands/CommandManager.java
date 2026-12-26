@@ -264,6 +264,7 @@ public final class CommandManager
     {
         manager.command(
             baseInit(builder, CommandDefinition.CONFIRM, "commands.confirm.description")
+                .argument(StringArgument.optional(PARAM_STEP_NAME.name()))
                 .handler(commandExecutor::confirm)
         );
     }

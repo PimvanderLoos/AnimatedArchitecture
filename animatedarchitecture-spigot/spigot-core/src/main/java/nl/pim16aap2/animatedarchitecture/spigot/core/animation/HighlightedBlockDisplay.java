@@ -86,6 +86,15 @@ public final class HighlightedBlockDisplay implements IHighlightedBlock
         this.entity.setVisibleByDefault(false);
     }
 
+    /**
+     * Removes the underlying display entity on the main thread.
+     * <p>
+     * Callers outside Spigot internals obtain blocks wrapped by the spawner, which schedules off-thread calls onto
+     * the main thread before invoking this method.
+     *
+     * @throws IllegalThreadStateException
+     *     When called directly off the main thread.
+     */
     @Override
     public synchronized void kill()
     {
