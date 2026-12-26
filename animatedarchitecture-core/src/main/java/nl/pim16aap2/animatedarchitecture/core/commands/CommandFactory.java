@@ -12,6 +12,8 @@ public final class CommandFactory
     @Delegate
     private final AddOwner.IFactory addOwnerFactory;
     @Delegate
+    private final AddChain.IFactory addChainFactory;
+    @Delegate
     private final Info.IFactory infoFactory;
     @Delegate
     private final SetBlocksToMove.IFactory setBlocksToMoveFactory;
@@ -38,6 +40,8 @@ public final class CommandFactory
     @Delegate
     private final RemoveOwner.IFactory removeOwnerFactory;
     @Delegate
+    private final RemoveChain.IFactory removeChainFactory;
+    @Delegate
     private final SetOpenStatus.IFactory setOpenStatusFactory;
     @Delegate
     private final SetOpenDirection.IFactory setOpenDirectionFactory;
@@ -53,6 +57,8 @@ public final class CommandFactory
     private final MovePowerBlock.IFactory movePowerBlockFactory;
     @Delegate
     private final NewStructure.IFactory newDoorFactory;
+    @Delegate
+    private final ListChains.IFactory listChainsFactory;
     @Delegate
     private final ListStructures.IFactory listDoorsFactory;
 
@@ -70,6 +76,7 @@ public final class CommandFactory
     @Inject
     CommandFactory(
         AddOwner.IFactory addOwnerFactory, AddOwnerDelayed addOwnerDelayed,
+        AddChain.IFactory addChainFactory,
         Cancel.IFactory cancelFactory,
         Confirm.IFactory confirmFactory,
         Debug.IFactory debugFactory,
@@ -78,11 +85,13 @@ public final class CommandFactory
         Delete.IFactory deleteFactory,
         Info.IFactory infoFactory,
         InspectPowerBlock.IFactory inspectPowerBlockFactory,
+        ListChains.IFactory listChainsFactory,
         ListStructures.IFactory listDoorsFactory,
         Lock.IFactory lockFactory,
         MovePowerBlock.IFactory movePowerBlockFactory,
         NewStructure.IFactory newDoorFactory,
         RemoveOwner.IFactory removeOwnerFactory, RemoveOwnerDelayed removeOwnerDelayed,
+        RemoveChain.IFactory removeChainFactory,
         Restart.IFactory restartFactory,
         SetBlocksToMove.IFactory setBlocksToMoveFactory, SetBlocksToMoveDelayed setBlocksToMoveDelayed,
         SetName.IFactory setNameFactory,
@@ -94,6 +103,7 @@ public final class CommandFactory
         Version.IFactory versionFactory)
     {
         this.addOwnerFactory = addOwnerFactory;
+        this.addChainFactory = addChainFactory;
         this.infoFactory = infoFactory;
         this.setBlocksToMoveFactory = setBlocksToMoveFactory;
         this.confirmFactory = confirmFactory;
@@ -110,6 +120,7 @@ public final class CommandFactory
         this.menuFactory = menuFactory;
         this.updateCreatorFactory = updateCreatorFactory;
         this.removeOwnerFactory = removeOwnerFactory;
+        this.removeChainFactory = removeChainFactory;
         this.setOpenDirectionFactory = setOpenDirectionFactory;
         this.setPropertyFactory = setPropertyFactory;
         this.stopDoorsFactory = stopDoorsFactory;
@@ -117,6 +128,7 @@ public final class CommandFactory
         this.setNameFactory = setNameFactory;
         this.movePowerBlockFactory = movePowerBlockFactory;
         this.newDoorFactory = newDoorFactory;
+        this.listChainsFactory = listChainsFactory;
         this.listDoorsFactory = listDoorsFactory;
         this.addOwnerDelayed = addOwnerDelayed;
         this.removeOwnerDelayed = removeOwnerDelayed;
