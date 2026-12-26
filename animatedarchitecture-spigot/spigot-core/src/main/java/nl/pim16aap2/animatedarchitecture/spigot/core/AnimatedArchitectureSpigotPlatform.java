@@ -294,6 +294,8 @@ public final class AnimatedArchitectureSpigotPlatform implements IAnimatedArchit
         safeGetter(AnimatedArchitectureSpigotComponent::getDebuggableRegistry).registerDebuggable(restartableHolder);
         getAnimationHookManager().registerFactory(
             safeGetter(AnimatedArchitectureSpigotComponent::getAudioAnimationHookFactory));
+        getAnimationHookManager().registerFactory(
+            safeGetter(AnimatedArchitectureSpigotComponent::getDrawbridgeChainAnimationHookFactory));
     }
 
     private <T> T safeGetter(Function<AnimatedArchitectureSpigotComponent, @Nullable T> fun)
