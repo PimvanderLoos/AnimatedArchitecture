@@ -61,11 +61,9 @@ public class MovePowerBlock extends StructureTargetCommand
     @Override
     protected CompletableFuture<?> performAction(Structure structure)
     {
-        toolUserManager.startToolUser(
-            powerBlockRelocatorFactory.create((IPlayer) getCommandSender(), structure),
-            Constants.STRUCTURE_CREATOR_TIME_LIMIT
-        );
-        return CompletableFuture.completedFuture(null);
+        final var toolUser = powerBlockRelocatorFactory.create((IPlayer) getCommandSender(), structure);
+        toolUserManager.startToolUser(toolUser, Constants.STRUCTURE_CREATOR_TIME_LIMIT);
+        return toolUser.getInitialization().toCompletableFuture();
     }
 
     /**

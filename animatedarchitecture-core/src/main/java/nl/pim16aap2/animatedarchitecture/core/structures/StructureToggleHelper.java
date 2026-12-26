@@ -399,6 +399,7 @@ final class StructureToggleHelper
         final boolean scheduled = registerBlockMover(targetStructure, data, component, player, animationType, stamp);
         if (!scheduled)
         {
+            structureActivityManager.unregisterAnimation(targetStructure.getUid(), stamp);
             log.atError().log("Failed to schedule block mover for structure %d", targetStructure.getUid());
             return CompletableFuture.completedFuture(StructureToggleResult.ERROR);
         }

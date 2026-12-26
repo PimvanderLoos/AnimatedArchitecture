@@ -95,7 +95,7 @@ public class Lock extends StructureTargetCommand
         return structure
             .syncData()
             .thenAccept(result -> handleDatabaseActionResult(result, structure))
-            .thenRunAsync(() -> sendUpdatedInfo(structure), executor.getVirtualExecutor());
+            .thenComposeAsync(ignored -> sendUpdatedInfo(structure), executor.getVirtualExecutor());
     }
 
     /**

@@ -15,6 +15,8 @@ import nl.pim16aap2.animatedarchitecture.core.api.IProtectionHookManager;
 import nl.pim16aap2.animatedarchitecture.core.api.IWorld;
 import nl.pim16aap2.animatedarchitecture.core.commands.CommandFactory;
 import nl.pim16aap2.animatedarchitecture.core.config.IConfig;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.CommandExecutionException;
+import nl.pim16aap2.animatedarchitecture.core.exceptions.ToolInventoryFullException;
 import nl.pim16aap2.animatedarchitecture.core.localization.PersonalizedLocalizer;
 import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.managers.LimitsManager;
@@ -23,15 +25,23 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureAnimationReque
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureBuilder;
 import nl.pim16aap2.animatedarchitecture.core.text.Text;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.Cuboid;
+import nl.pim16aap2.animatedarchitecture.core.util.Util;
 import org.jetbrains.annotations.CheckReturnValue;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -49,7 +59,8 @@ import java.util.function.Supplier;
  * that only one input can be processed at a time. If multiple inputs are provided, they will be processed in the order
  * they were received. The lock is not thread-specific, so subclasses should be careful around threading issues. If a
  * subclass needs to perform multiple operations that require the lock, it should use the {@link #runWithLock(Supplier)}
- * method.
+ * method. For player actions that should be ignored while the previous input is still being processed,
+ * use {@link #tryHandleInput(Object)}.
  */
 @CustomLog
 @ExtensionMethod(CompletableFutureExtensions.class)
@@ -57,6 +68,15 @@ public abstract class ToolUser
 {
     @Getter
     private final IPlayer player;
+
+    /**
+     * Identifies the tool across delayed inventory operations and replacement sessions.
+     */
+    @Getter
+    private final UUID toolId = UUID.randomUUID();
+
+    @GuardedBy("this")
+    private CompletionStage<Void> initialization = CompletableFuture.completedStage(null);
 
     protected final PersonalizedLocalizer localizer;
 
@@ -66,6 +86,11 @@ public abstract class ToolUser
      * Should be accessed using {@link #acquireInputLock()} and {@link #releaseInputLock()}.
      */
     private final Semaphore inputLock = new Semaphore(1, true);
+
+    /**
+     * Time allowed to process an answer once it has been submitted.
+     */
+    private final Duration inputProcessingTimeout;
 
     protected final ToolUserManager toolUserManager;
 
@@ -81,10 +106,10 @@ public abstract class ToolUser
     private volatile Procedure procedure;
 
     /**
-     * Checks if this {@link ToolUser} has been shut down or not.
+     * Shared by all cleanup paths once this session has been shut down.
      */
     @GuardedBy("this")
-    private boolean isShutDown = false;
+    private @Nullable CompletionStage<Void> cleanup;
 
     /**
      * Keeps track of whether this {@link ToolUser} is active or not.
@@ -116,6 +141,13 @@ public abstract class ToolUser
      */
     protected ToolUser(Context context, IPlayer player)
     {
+        this(context, player, Duration.ofSeconds(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS));
+    }
+
+    @VisibleForTesting
+    ToolUser(Context context, IPlayer player, Duration inputProcessingTimeout)
+    {
+        this.inputProcessingTimeout = inputProcessingTimeout;
         this.stepFactory = context.getStepFactory();
         this.player = player;
         this.localizer = player.getPersonalizedLocalizer();
@@ -161,7 +193,38 @@ public abstract class ToolUser
         if (!active)
             return;
 
-        toolUserManager.registerToolUser(this);
+        initialization = runWithLock(() ->
+        {
+            toolUserManager.registerToolUser(this);
+            if (!isActive())
+                return CompletableFuture.completedFuture(null);
+            return CompletableFuture.completedFuture(null).thenCompose(ignored -> prepareSession());
+        })
+            .whenComplete((ignored, failure) ->
+            {
+                if (failure != null)
+                    abort();
+            }).minimalCompletionStage();
+    }
+
+    /**
+     * Prepares the registered session while the input lock is held.
+     *
+     * @return Completion of the initial prompt or tool delivery.
+     */
+    protected CompletableFuture<Void> prepareSession()
+    {
+        return CompletableFuture.completedFuture(null);
+    }
+
+    /**
+     * Tracks when the session is ready for its first player action.
+     *
+     * @return A read-only view of the initial prompt or tool delivery.
+     */
+    public final synchronized CompletionStage<Void> getInitialization()
+    {
+        return initialization;
     }
 
     /**
@@ -178,17 +241,28 @@ public abstract class ToolUser
     /**
      * Takes care of the final part of the process. This unregisters this {@link ToolUser} and removes the tool from the
      * player's inventory (if they still have it).
+     *
+     * @return Completion of the inventory cleanup, shared across repeated calls.
      */
-    protected final synchronized void cleanUpProcess()
+    protected final synchronized CompletionStage<Void> cleanUpProcess()
     {
         assertInitialized();
 
-        if (isShutDown)
-            return;
-        isShutDown = true;
-        removeTool();
+        if (cleanup != null)
+            return cleanup;
         active = false;
+        playerHasTool = false;
+        // The manager calls abort() again. Publish a shared result even if removal throws synchronously.
+        cleanup = CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.removeTool(this))
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
+            .exceptionally(failure ->
+            {
+                log.atError().withCause(failure).log("Failed to remove tool for player %s", player.getUUID());
+                return null;
+            }).minimalCompletionStage();
         toolUserManager.abortToolUser(this);
+        return cleanup;
     }
 
     /**
@@ -203,7 +277,17 @@ public abstract class ToolUser
     }
 
     /**
-     * Adds the AnimatedArchitecture tool from the player's inventory.
+     * Reports a full inventory and fails delivery. A session with a retry step can override this
+     * method and return normally to keep waiting for input.
+     */
+    protected void onInventoryFull()
+    {
+        player.sendError("tool_user.base.error.inventory_full");
+        throw new CommandExecutionException(true, "No free inventory slot for the tool");
+    }
+
+    /**
+     * Adds the tool to the player's inventory and notifies the player after delivery.
      *
      * @param nameKey
      *     The localization key of the name of the tool.
@@ -211,23 +295,40 @@ public abstract class ToolUser
      *     The localization key of the lore of the tool.
      * @param text
      *     The message to send to the player after giving them the tool.
+     * @return Completion of the inventory update and notification.
      */
-    protected final synchronized void giveTool(String nameKey, String loreKey, @Nullable Text text)
+    protected final synchronized CompletableFuture<Void> giveTool(String nameKey, String loreKey, Text text)
     {
-        animatedArchitectureToolUtil.giveToPlayer(getPlayer(), nameKey, loreKey);
-        playerHasTool = true;
-
-        if (text != null)
-            getPlayer().sendMessage(text);
+        if (!active)
+            return CompletableFuture.failedFuture(new CommandExecutionException(true, "Tool user is no longer active"));
+        return CompletableFuture.completedFuture(null)
+            .thenCompose(ignored -> animatedArchitectureToolUtil.giveToPlayer(this, nameKey, loreKey))
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
+            .<Void>handle((ignored, failure) ->
+            {
+                finishToolDelivery(text, failure);
+                return null;
+            })
+            .whenComplete((ignored, failure) ->
+            {
+                if (failure != null)
+                    abort();
+            });
     }
 
-    /**
-     * Removes the AnimatedArchitecture tool from the player's inventory.
-     */
-    protected final synchronized void removeTool()
+    private synchronized void finishToolDelivery(Text text, @Nullable Throwable failure)
     {
-        animatedArchitectureToolUtil.removeTool(getPlayer());
-        playerHasTool = false;
+        if (!active)
+            return;
+        if (failure != null)
+        {
+            if (!(Util.getRootCause(failure) instanceof ToolInventoryFullException))
+                throw new CompletionException(failure);
+            onInventoryFull();
+            return;
+        }
+        playerHasTool = true;
+        player.sendMessage(text);
     }
 
     /**
@@ -368,15 +469,26 @@ public abstract class ToolUser
         final boolean isLastStep = !procedure.hasNextStep();
 
         return applyInput(obj)
+            // A late result must never advance the procedure after the input lock has been released.
+            .copy()
+            .orTimeout(inputProcessingTimeout.toMillis(), TimeUnit.MILLISECONDS)
             .thenCompose(inputSuccess ->
             {
+                if (!isActive())
+                    return CompletableFuture.completedFuture(inputSuccess);
+
                 if (!inputSuccess)
+                {
+                    // A delayed request is consumed even when the value is rejected. Reopen the same prompt.
+                    final var step = procedure.getCurrentStep();
+                    if (step != null && step.waitForUserInput() && step.getStepPreparation() != null)
+                        return prepareCurrentStep().thenApply(ignored -> false);
                     return CompletableFuture.completedFuture(false);
+                }
 
                 if (isLastStep)
                 {
-                    cleanUpProcess();
-                    return CompletableFuture.completedFuture(true);
+                    return cleanUpProcess().thenApply(ignored -> true);
                 }
 
                 procedure.handleStepCompletion();
@@ -395,9 +507,11 @@ public abstract class ToolUser
      *
      * @param obj
      *     The input to handle. What actual type is expected depends on the step.
-     * @return True if the input was processed successfully.
+     * @return A read-only stage indicating whether this input was accepted. This includes preparing the next step
+     * but excludes waiting for the next input.
      */
-    public final CompletableFuture<Boolean> handleInput(@Nullable Object obj)
+    @CheckReturnValue
+    public final CompletionStage<Boolean> handleInput(@Nullable Object obj)
     {
         assertInitialized();
 
@@ -406,13 +520,40 @@ public abstract class ToolUser
             return runWithLock(() ->
                 handleInputWithLock(obj))
                 .withExceptionContext(() ->
-                    String.format("Handling input '%s' for ToolUser '%s'!", obj, toMinimalString()));
+                    String.format("Handling input '%s' for ToolUser '%s'!", obj, toMinimalString()))
+                .minimalCompletionStage();
         }
         catch (Exception e)
         {
-            return CompletableFuture.failedFuture(new RuntimeException(
+            return CompletableFuture.failedStage(new RuntimeException(
                 "Failed to handle input '" + obj + "' for ToolUser '" + toMinimalString() + "'!", e));
         }
+    }
+
+    /**
+     * Handles a player action only when the current step is ready for that input. In particular a second
+     * block click during a protection check must not block the server thread or fill in the next position.
+     *
+     * @param input The value supplied by the player.
+     * @return Whether this action completed the current step.
+     */
+    @CheckReturnValue
+    public final CompletionStage<Boolean> tryHandleInput(Object input)
+    {
+        assertInitialized();
+        if (!inputLock.tryAcquire())
+            return CompletableFuture.completedStage(false);
+
+        return runWithAcquiredLock(() ->
+        {
+            final var step = procedure.getCurrentStep();
+            if (!isActive() || step == null || !step.getStepExecutor().validInput(input))
+            {
+                player.sendError("commands.base.error.not_waiting");
+                return CompletableFuture.completedFuture(false);
+            }
+            return handleInputWithLock(input);
+        }).minimalCompletionStage();
     }
 
     /**
@@ -432,6 +573,11 @@ public abstract class ToolUser
     {
         assertInitialized();
         acquireInputLock();
+        return runWithAcquiredLock(supplier);
+    }
+
+    private <T> CompletableFuture<T> runWithAcquiredLock(Supplier<CompletableFuture<T>> supplier)
+    {
         try
         {
             return supplier.get().whenComplete((ignored, ex) -> releaseInputLock());
@@ -547,20 +693,6 @@ public abstract class ToolUser
     public final synchronized boolean isActive()
     {
         return active;
-    }
-
-    /**
-     * Sets the playerHasTool field.
-     *
-     * @param playerHasTool
-     *     The new value.
-     * @return The old value.
-     */
-    protected final synchronized boolean setPlayerHasTool(boolean playerHasTool)
-    {
-        final boolean old = this.playerHasTool;
-        this.playerHasTool = playerHasTool;
-        return old;
     }
 
     /**
@@ -706,7 +838,7 @@ public abstract class ToolUser
     public synchronized String toString()
     {
         return "ToolUser(player=" + this.player +
-            ", isShutDown=" + this.isShutDown +
+            ", isShutDown=" + (cleanup != null) +
             ", active=" + this.active +
             ", playerHasTool=" + this.playerHasTool +
             ", inputLock=" + inputLock +

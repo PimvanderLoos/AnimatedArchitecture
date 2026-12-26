@@ -9,7 +9,6 @@ import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetr
 import nl.pim16aap2.animatedarchitecture.core.structures.retriever.StructureRetrieverFactory;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.PowerBlockRelocator;
 import nl.pim16aap2.animatedarchitecture.core.tooluser.ToolUser;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,8 +22,8 @@ import org.mockito.quality.Strictness;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.mockito.Mockito.*;
 
@@ -68,7 +67,9 @@ class MovePowerBlockTest
         when(toolUserManager.getToolUser(uuid)).thenReturn(Optional.of(toolUser));
 
         final PowerBlockRelocator.IFactory powerBlockRelocatorFactory = mock(PowerBlockRelocator.IFactory.class);
-        when(powerBlockRelocatorFactory.create(Mockito.any(), any())).thenReturn(mock(PowerBlockRelocator.class));
+        final PowerBlockRelocator relocator = mock();
+        when(powerBlockRelocatorFactory.create(Mockito.any(), any())).thenReturn(relocator);
+        when(relocator.getInitialization()).thenReturn(CompletableFuture.completedStage(null));
 
         when(factory
             .newMovePowerBlock(any(ICommandSender.class), any(StructureRetriever.class)))
@@ -85,16 +86,14 @@ class MovePowerBlockTest
     void testServer()
     {
         final IServer server = mock(IServer.class, Answers.CALLS_REAL_METHODS);
-        Assertions.assertDoesNotThrow(
-            () -> factory.newMovePowerBlock(server, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newMovePowerBlock(server, structureRetriever).run());
         verify(toolUserManager, never()).startToolUser(Mockito.any(), anyInt());
     }
 
     @Test
     void testExecution()
     {
-        Assertions.assertDoesNotThrow(
-            () -> factory.newMovePowerBlock(commandSender, structureRetriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newMovePowerBlock(commandSender, structureRetriever).run());
         verify(toolUserManager).startToolUser(Mockito.any(), anyInt());
     }
 }

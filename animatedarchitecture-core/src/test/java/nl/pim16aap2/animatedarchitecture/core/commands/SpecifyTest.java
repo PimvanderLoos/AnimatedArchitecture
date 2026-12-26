@@ -72,7 +72,7 @@ class SpecifyTest
                 .getFactory()
                 .newSpecify(server, "my-new-portcullis-name")
         );
-        specify.run().get(1, TimeUnit.SECONDS);
+        specify.run().toCompletableFuture().get(1, TimeUnit.SECONDS);
 
         verify(specify, never()).executeCommand(any());
         verify(server).sendError(eq("commands.base.error.only_available_for_players"));

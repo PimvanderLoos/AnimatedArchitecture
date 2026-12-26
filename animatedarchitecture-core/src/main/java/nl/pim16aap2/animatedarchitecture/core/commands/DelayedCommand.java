@@ -1,6 +1,7 @@
 package nl.pim16aap2.animatedarchitecture.core.commands;
 
 import com.google.common.flogger.LazyArgs;
+import com.google.errorprone.annotations.CheckReturnValue;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
@@ -18,6 +19,7 @@ import nl.pim16aap2.animatedarchitecture.core.util.delayedinput.DelayedInputRequ
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -99,12 +101,14 @@ public abstract class DelayedCommand<T>
      *     Function to execute with the delayed input.
      * @param initMessageSupplier
      *     Supplier for the initial message to show to the user.
-     * @return A CompletableFuture representing the result of the command.
+     * @return A read-only stage covering the input wait and processing. Expiry aborts the creator.
+     * Replacing a request cancels only the old wait. Both complete the stage normally.
      */
-    public CompletableFuture<?> runDelayed(
+    @CheckReturnValue
+    public CompletionStage<?> runDelayed(
         ICommandSender commandSender,
         Creator creator,
-        Function<T, CompletableFuture<?>> executor,
+        Function<T, ? extends CompletionStage<?>> executor,
         @Nullable Supplier<String> initMessageSupplier)
     {
         final Supplier<String> contextSupplier = () -> String.format(
@@ -115,17 +119,21 @@ public abstract class DelayedCommand<T>
         );
         log.atTrace().log("%s", LazyArgs.lazy(contextSupplier::get));
 
-        final int commandTimeout = Constants.COMMAND_WAITER_TIMEOUT;
-        return inputRequestFactory
-            .create(
-                commandTimeout,
-                commandSender,
-                getCommandDefinition(),
-                wrapExecutor(commandSender, executor),
-                initMessageSupplier,
-                delayedInputClz,
-                contextSupplier::get)
-            .getCommandOutput();
+        final var request = inputRequestFactory.create(
+            Constants.COMMAND_WAITER_TIMEOUT,
+            Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS,
+            commandSender,
+            getCommandDefinition(),
+            wrapExecutor(commandSender, executor),
+            initMessageSupplier,
+            delayedInputClz,
+            contextSupplier::get);
+        return request.getCommandOutput().thenApply(result ->
+        {
+            if (request.timedOut())
+                creator.abort();
+            return result;
+        });
     }
 
     /**
@@ -142,9 +150,11 @@ public abstract class DelayedCommand<T>
      *     execution.
      * @param structureRetriever
      *     A {@link StructureRetrieverFactory} that references the target structure.
-     * @return See {@link BaseCommand#run()}.
+     * @return A read-only stage covering the input wait and processing. Expiry or cancellation of the input
+     * request completes the stage normally without running the command.
      */
-    public CompletableFuture<?> runDelayed(ICommandSender commandSender, StructureRetriever structureRetriever)
+    @CheckReturnValue
+    public CompletionStage<?> runDelayed(ICommandSender commandSender, StructureRetriever structureRetriever)
     {
         final Supplier<String> contextSupplier = () -> String.format(
             "Creating delayed command for command '%s' with command sender '%s' for StructureRetriever %s",
@@ -154,10 +164,10 @@ public abstract class DelayedCommand<T>
         );
         log.atTrace().log("%s", LazyArgs.lazy(contextSupplier::get));
 
-        final int commandTimeout = Constants.COMMAND_WAITER_TIMEOUT;
         return inputRequestFactory
             .create(
-                commandTimeout,
+                Constants.COMMAND_WAITER_TIMEOUT,
+                StructureTargetCommand.timeoutSeconds(commandSender, structureRetriever),
                 commandSender,
                 getCommandDefinition(),
                 getExecutor(commandSender, structureRetriever),
@@ -176,7 +186,7 @@ public abstract class DelayedCommand<T>
      *     The retriever for the target structure.
      * @return A function that executes the command with the delayed input.
      */
-    private Function<T, CompletableFuture<?>> getExecutor(
+    private Function<T, CompletionStage<?>> getExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever)
     {
@@ -210,9 +220,9 @@ public abstract class DelayedCommand<T>
      *     The original executor function.
      * @return A wrapped executor function with exception handling.
      */
-    private Function<T, CompletableFuture<?>> wrapExecutor(
+    private Function<T, CompletionStage<?>> wrapExecutor(
         ICommandSender commandSender,
-        Function<T, CompletableFuture<?>> executor)
+        Function<T, ? extends CompletionStage<?>> executor)
     {
         return delayedInput ->
         {
@@ -248,9 +258,10 @@ public abstract class DelayedCommand<T>
      *     fulfilled.
      * @param data
      *     The data specified by the user.
-     * @return See {@link Creator#handleInput(Object)}.
+     * @return A stage that completes after processing, or immediately if no request is pending.
      */
-    public CompletableFuture<?> provideDelayedInput(ICommandSender commandSender, T data)
+    @CheckReturnValue
+    public CompletionStage<?> provideDelayedInput(ICommandSender commandSender, T data)
     {
         log.atTrace().log(
             "Providing delayed command data for command '%s' with command sender: '%s' and data: '%s'",
@@ -261,14 +272,16 @@ public abstract class DelayedCommand<T>
 
         return delayedCommandInputManager
             .getInputRequest(commandSender)
-            .<CompletableFuture<?>>map(request -> request.provide(data))
+            .filter(request -> request.isFor(getCommandDefinition()))
+            .<CompletionStage<?>>map(request -> request.provide(data))
             .orElseGet(() -> handleMissingInputRequest(commandSender, data))
             .withExceptionContext(
                 "Provide delayed command data for command '%s' with command sender '%s' and data '%s'",
                 getCommandDefinition(),
                 commandSender,
                 data
-            );
+            )
+            .minimalCompletionStage();
     }
 
     /**
@@ -282,7 +295,7 @@ public abstract class DelayedCommand<T>
      */
     private CompletableFuture<?> handleMissingInputRequest(ICommandSender commandSender, T data)
     {
-        log.atError().log(
+        log.atDebug().log(
             "'%s' tried to issue delayed command input '%s' without active command waiter!",
             commandSender,
             data
@@ -313,7 +326,7 @@ public abstract class DelayedCommand<T>
      *     The delayed input that was retrieved.
      * @return See {@link BaseCommand#run()}.
      */
-    protected abstract CompletableFuture<?> delayedInputExecutor(
+    protected abstract CompletionStage<?> delayedInputExecutor(
         ICommandSender commandSender,
         StructureRetriever structureRetriever,
         T delayedInput

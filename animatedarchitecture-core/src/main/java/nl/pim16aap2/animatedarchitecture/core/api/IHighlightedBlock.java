@@ -9,6 +9,8 @@ public interface IHighlightedBlock
 {
     /**
      * Kills the highlighted block and removes it from the world.
+     * <p>
+     * When called off the main thread, removal may be scheduled to run on the main thread.
      */
     void kill();
 

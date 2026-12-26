@@ -28,7 +28,7 @@ import nl.pim16aap2.animatedarchitecture.core.managers.AnimationHookManager;
  *         animation -> new MyAnimationHook(animation));
  * }
  *
- * private static final class MyAnimationHook implements IAnimationHook<IAnimatedBlock>
+ * private static final class MyAnimationHook implements IAnimationHook
  * {
  *     private final Animation<IAnimatedBlock> animation;
  *

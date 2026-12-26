@@ -19,10 +19,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static nl.pim16aap2.animatedarchitecture.core.UnitTestUtil.assertThatMessageable;
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Timeout(1)
@@ -66,8 +64,7 @@ class ListStructuresTest
         CommandTestingUtil.initCommandSenderPermissions(playerCommandSender, true, false);
 
         // Execute
-        assertDoesNotThrow(
-            () -> factory.newListStructures(playerCommandSender, retriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newListStructures(playerCommandSender, retriever).run());
 
         // Verify
         assertThatMessageable(playerCommandSender)
@@ -83,8 +80,7 @@ class ListStructuresTest
         CommandTestingUtil.initCommandSenderPermissions(playerCommandSender, true, true);
 
         // Execute
-        assertDoesNotThrow(
-            () -> factory.newListStructures(playerCommandSender, retriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newListStructures(playerCommandSender, retriever).run());
 
         // Verify
         assertThatMessageable(playerCommandSender)
@@ -100,8 +96,7 @@ class ListStructuresTest
         UnitTestUtil.initMessageable(serverCommandSender);
 
         // Execute
-        assertDoesNotThrow(
-            () -> factory.newListStructures(serverCommandSender, retriever).run().get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(factory.newListStructures(serverCommandSender, retriever).run());
 
         // Verify
         assertThatMessageable(serverCommandSender)

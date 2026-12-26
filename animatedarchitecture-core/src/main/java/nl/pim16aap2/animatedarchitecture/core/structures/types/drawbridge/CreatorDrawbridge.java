@@ -65,8 +65,8 @@ public class CreatorDrawbridge extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.draw_bridge.stick_lore");
+        return "creator.draw_bridge.stick_lore";
     }
 }

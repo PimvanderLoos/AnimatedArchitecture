@@ -6,7 +6,10 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureOwner;
 import org.mockito.Mockito;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class CommandTestingUtil
@@ -24,6 +27,11 @@ class CommandTestingUtil
 
     public static final StructureOwner structureOwnerNoPerm =
         new StructureOwner(0, PermissionLevel.NO_PERMISSION, playerData);
+
+    static void assertCompletes(CompletionStage<?> result)
+    {
+        assertThat(result.toCompletableFuture()).succeedsWithin(1, TimeUnit.SECONDS);
+    }
 
     /**
      * Sets up the permissions for an {@link ICommandSender}.

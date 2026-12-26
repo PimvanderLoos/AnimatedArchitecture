@@ -48,11 +48,10 @@ public class Windmill implements IStructureComponent
     @Override
     public Rectangle calculateAnimationRange(IStructureConst structure)
     {
-        final Vector3Di rotationPoint = structure.getRequiredPropertyValue(Property.ROTATION_POINT);
-        final Cuboid cuboid = structure.getCuboid();
-
-        final double maxRadius = Drawbridge.getMaxRadius(isNorthSouthAnimated(structure), cuboid, rotationPoint);
-        return Drawbridge.calculateAnimationRange(maxRadius, cuboid);
+        return Drawbridge.calculateRotationRange(
+            isNorthSouthAnimated(structure),
+            structure.getCuboid(),
+            structure.getRequiredPropertyValue(Property.ROTATION_POINT));
     }
 
     @Override

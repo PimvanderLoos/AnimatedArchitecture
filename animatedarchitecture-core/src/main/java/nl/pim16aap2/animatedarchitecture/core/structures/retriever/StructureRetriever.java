@@ -12,6 +12,7 @@ import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.structures.PermissionLevel;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.util.CompletableFutureExtensions;
+import nl.pim16aap2.animatedarchitecture.core.util.Constants;
 import nl.pim16aap2.animatedarchitecture.core.util.StringUtil;
 import nl.pim16aap2.animatedarchitecture.core.util.delayedinput.DelayedStructureSpecificationInputRequest;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Represents a way to retrieve structures. It may be referenced by its name, its UID, or the object(s) itself.
@@ -55,6 +57,16 @@ import java.util.concurrent.CompletableFuture;
 @ExtensionMethod(CompletableFutureExtensions.class)
 public sealed abstract class StructureRetriever
 {
+    /**
+     * Gets the time reserved for a player to choose between matching structures.
+     *
+     * @return The selection timeout in seconds, or zero when this retriever never prompts the player.
+     */
+    public int getSelectionTimeoutSeconds()
+    {
+        return 0;
+    }
+
     /**
      * Gets the structure that is referenced by this {@link StructureRetriever} if exactly 1 structure matches the
      * description.
@@ -354,11 +366,18 @@ public sealed abstract class StructureRetriever
         }
 
         @Override
+        public int getSelectionTimeoutSeconds()
+        {
+            return specificationFactory.getTimeoutSeconds();
+        }
+
+        @Override
         public CompletableFuture<Optional<Structure>> getStructureInteractive(
             IPlayer player,
             PermissionLevel permissionLevel)
         {
             return getStructures(player, permissionLevel)
+                .copy().orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .thenCompose(structures -> getStructureInteractive(structures, player, specificationFactory))
                 .withExceptionContext(
                     "Interactively get structure by name '%s' for player %s with permission level %s",
@@ -481,11 +500,18 @@ public sealed abstract class StructureRetriever
         }
 
         @Override
+        public int getSelectionTimeoutSeconds()
+        {
+            return specificationFactory.getTimeoutSeconds();
+        }
+
+        @Override
         public CompletableFuture<Optional<Structure>> getStructureInteractive(
             IPlayer player,
             PermissionLevel permissionLevel)
         {
             return getStructures(player, permissionLevel)
+                .copy().orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .thenCompose(structures ->
                     getStructureInteractive(structures, player, specificationFactory))
                 .withExceptionContext(
@@ -564,11 +590,18 @@ public sealed abstract class StructureRetriever
         }
 
         @Override
+        public int getSelectionTimeoutSeconds()
+        {
+            return specificationFactory.getTimeoutSeconds();
+        }
+
+        @Override
         public CompletableFuture<Optional<Structure>> getStructureInteractive(
             IPlayer player,
             PermissionLevel permissionLevel)
         {
             return getStructures(player, permissionLevel)
+                .copy().orTimeout(Constants.COMMAND_EXECUTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .thenCompose(structures ->
                     getStructureInteractive(structures, player, specificationFactory))
                 .withExceptionContext(

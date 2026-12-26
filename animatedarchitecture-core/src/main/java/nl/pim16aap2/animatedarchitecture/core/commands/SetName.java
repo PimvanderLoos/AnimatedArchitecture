@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Represents the setName command, which is used to provide a name for a {@link ToolUser}.
@@ -51,12 +52,12 @@ public class SetName extends BaseCommand
     }
 
     @Override
-    protected CompletableFuture<?> executeCommand(@Nullable PermissionsStatus permissions)
+    protected CompletionStage<?> executeCommand(@Nullable PermissionsStatus permissions)
     {
         final IPlayer player = getCommandSender().getPlayer().orElseThrow(IllegalStateException::new);
         final Optional<ToolUser> tu = toolUserManager.getToolUser(player);
         if (tu.isPresent() && tu.get() instanceof Creator creator)
-            return creator.handleInput(name);
+            return creator.tryHandleInput(name);
 
         getCommandSender().sendError("commands.base.error.no_pending_process");
         return CompletableFuture.failedFuture(new CommandExecutionException(true, "No pending process."));

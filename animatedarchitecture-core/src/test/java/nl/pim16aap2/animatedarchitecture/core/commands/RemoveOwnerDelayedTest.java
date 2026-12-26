@@ -23,9 +23,7 @@ import org.mockito.quality.Strictness;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
@@ -94,11 +92,11 @@ class RemoveOwnerDelayedTest
         final RemoveOwnerDelayed removeOwnerDelayed = new RemoveOwnerDelayed(context, inputRequestFactory);
         UnitTestUtil.initMessageable(commandSender);
 
-        final CompletableFuture<?> result0 = removeOwnerDelayed.runDelayed(commandSender, structureRetriever);
-        final CompletableFuture<?> result1 = removeOwnerDelayed.provideDelayedInput(commandSender, targetPlayer);
+        final var result0 = removeOwnerDelayed.runDelayed(commandSender, structureRetriever);
+        final var result1 = removeOwnerDelayed.provideDelayedInput(commandSender, targetPlayer);
 
-        assertDoesNotThrow(() -> result0.get(1, TimeUnit.SECONDS));
-        assertDoesNotThrow(() -> result1.get(1, TimeUnit.SECONDS));
+        CommandTestingUtil.assertCompletes(result0);
+        CommandTestingUtil.assertCompletes(result1);
 
         verify(commandFactory, times(1)).newRemoveOwner(commandSender, structureRetriever, targetPlayer);
     }

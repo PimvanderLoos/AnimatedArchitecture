@@ -40,6 +40,7 @@ class CreatorFullTest extends CreatorTestsUtil
         super.beforeEach();
 
         final var structureType = Mockito.mock(StructureType.class);
+        Mockito.when(structureType.getLocalizationKey()).thenReturn("StructureType");
         Mockito
             .when(structureType.getValidMovementDirections())
             .thenReturn(EnumSet.of(MovementDirection.NORTH, MovementDirection.SOUTH));
@@ -85,7 +86,6 @@ class CreatorFullTest extends CreatorTestsUtil
         );
     }
 
-    @SuppressWarnings("OptionalGetWithoutIsPresent")
     @Test
     void delayedOpenDirectionInput()
     {
@@ -106,14 +106,9 @@ class CreatorFullTest extends CreatorTestsUtil
             UnitTestUtil.getLocation(powerblock, world)
         );
 
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(false).join());
-
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(MovementDirection.EAST).join());
-
-        Assertions.assertDoesNotThrow(() ->
-            delayedCommandInputManager.getInputRequest(player).get().provide(openDirection).join());
+        Assertions.assertEquals(true, provideInput(false));
+        Assertions.assertEquals(false, provideInput(MovementDirection.EAST));
+        Assertions.assertEquals(true, provideInput(openDirection));
 
         testCreation(creator, structure, true);
     }
@@ -146,8 +141,9 @@ class CreatorFullTest extends CreatorTestsUtil
         }
 
         @Override
-        protected void giveTool()
+        protected String getToolLoreKey()
         {
+            return "test.lore";
         }
 
         @Override

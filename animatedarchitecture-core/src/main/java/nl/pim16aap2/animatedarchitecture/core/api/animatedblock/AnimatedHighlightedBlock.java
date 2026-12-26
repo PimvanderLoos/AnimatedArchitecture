@@ -194,6 +194,11 @@ public class AnimatedHighlightedBlock implements IAnimatedBlock
         }
 
         @Override
+        public void restoreOriginalBlock()
+        {
+        }
+
+        @Override
         public void deleteOriginalBlock()
         {
         }

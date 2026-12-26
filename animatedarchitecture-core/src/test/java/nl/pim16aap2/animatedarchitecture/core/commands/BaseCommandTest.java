@@ -24,6 +24,9 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static nl.pim16aap2.testing.assertions.LogCaptorAssert.assertThatLogCaptor;
 import static org.assertj.core.api.Assertions.*;
@@ -35,6 +38,25 @@ import static org.mockito.Mockito.*;
 @WithLogCapture
 class BaseCommandTest
 {
+    @Test
+    void runWithRawResult_shouldIsolateCallersAndEnforceCommandTimeout()
+    {
+        // setup
+        final IExecutor executor = mock();
+        final ICommandSender sender = mock();
+        when(executor.getVirtualExecutor()).thenReturn(Executors.newVirtualThreadPerTaskExecutor());
+        when(sender.hasPermission(any(CommandDefinition.class))).thenReturn(new CompletableFuture<>());
+        final var command = TestCommand.withMocks(sender, executor);
+
+        // execute
+        final var result = command.runWithRawResult(100, TimeUnit.MILLISECONDS);
+        result.toCompletableFuture().cancel(false);
+
+        // verify
+        assertThatThrownBy(() -> result.toCompletableFuture().get(1, TimeUnit.SECONDS))
+            .hasCauseInstanceOf(TimeoutException.class);
+    }
+
     @Test
     void shouldInformUser_shouldReturnTrueForUninformedCommandExecutionException()
     {

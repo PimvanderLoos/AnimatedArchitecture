@@ -124,8 +124,8 @@ public class CreatorPortcullis extends Creator
     }
 
     @Override
-    protected synchronized void giveTool()
+    protected String getToolLoreKey()
     {
-        giveTool("tool_user.base.stick_name", "creator.portcullis.stick_lore");
+        return "creator.portcullis.stick_lore";
     }
 }

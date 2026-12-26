@@ -57,7 +57,7 @@ import java.util.stream.Stream;
  * // Create a new factory using an existing instance of MyDependency.
  * public MyObjectFactory createMyObjectFactory(MyDependency existingMyDependency) {
  *     final var mocker = new AssistedFactoryMocker<>(MyObject.class, MyObjectFactory.class);
- *     mocker.setMock(MyDependency.class, existingMyDependency);
+ *     mocker.injectParameter(MyDependency.class, existingMyDependency);
  *     return mocker.getFactory();
  * }
  *
