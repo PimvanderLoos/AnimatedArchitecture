@@ -23,6 +23,12 @@ public final class CommandDefinition
         StructureAttribute.ADD_OWNER.getAdminPermissionNode()
     );
 
+    public static final CommandDefinition ADD_CHAIN = new CommandDefinition(
+        "ADD_CHAIN",
+        Constants.PERMISSION_PREFIX_USER + "chain.add",
+        StructureAttribute.SET_PROPERTY.getAdminPermissionNode()
+    );
+
     public static final CommandDefinition CANCEL = new CommandDefinition(
         "CANCEL",
         Constants.PERMISSION_PREFIX_USER + "base",
@@ -59,6 +65,12 @@ public final class CommandDefinition
         Constants.PERMISSION_PREFIX_ADMIN_BYPASS_ATTRIBUTE + "inspect"
     );
 
+    public static final CommandDefinition LIST_CHAINS = new CommandDefinition(
+        "LIST_CHAINS",
+        Constants.PERMISSION_PREFIX_USER + "chain.list",
+        StructureAttribute.INFO.getAdminPermissionNode()
+    );
+
     public static final CommandDefinition LIST_STRUCTURES = new CommandDefinition(
         "LIST_STRUCTURES",
         Constants.PERMISSION_PREFIX_USER + "liststructures",
@@ -93,6 +105,12 @@ public final class CommandDefinition
         "REMOVE_OWNER",
         Constants.PERMISSION_PREFIX_USER + "removeowner",
         StructureAttribute.REMOVE_OWNER.getAdminPermissionNode()
+    );
+
+    public static final CommandDefinition REMOVE_CHAIN = new CommandDefinition(
+        "REMOVE_CHAIN",
+        Constants.PERMISSION_PREFIX_USER + "chain.remove",
+        StructureAttribute.SET_PROPERTY.getAdminPermissionNode()
     );
 
     public static final CommandDefinition RESTART = new CommandDefinition(
