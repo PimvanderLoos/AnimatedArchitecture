@@ -4,7 +4,9 @@ import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
 import lombok.ToString;
+import nl.pim16aap2.animatedarchitecture.core.api.IDrawbridgeChainRenderer;
 import nl.pim16aap2.animatedarchitecture.core.api.IExecutor;
+import nl.pim16aap2.animatedarchitecture.core.managers.DatabaseManager;
 import nl.pim16aap2.animatedarchitecture.core.structures.Structure;
 import nl.pim16aap2.animatedarchitecture.core.structures.StructureAttribute;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
@@ -26,6 +28,8 @@ public class SetOpenStatus extends StructureTargetCommand
     private static final List<Property<?>> REQUIRED_PROPERTIES = List.of(Property.OPEN_STATUS);
 
     private final boolean isOpen;
+    @ToString.Exclude
+    private final IDrawbridgeChainRenderer drawbridgeChainRenderer;
 
     @AssistedInject
     SetOpenStatus(
@@ -34,7 +38,8 @@ public class SetOpenStatus extends StructureTargetCommand
         @Assisted("isOpen") boolean isOpen,
         @Assisted("sendUpdatedInfo") boolean sendUpdatedInfo,
         IExecutor executor,
-        CommandFactory commandFactory)
+        CommandFactory commandFactory,
+        IDrawbridgeChainRenderer drawbridgeChainRenderer)
     {
         super(
             commandSender,
@@ -45,6 +50,7 @@ public class SetOpenStatus extends StructureTargetCommand
             commandFactory
         );
         this.isOpen = isOpen;
+        this.drawbridgeChainRenderer = drawbridgeChainRenderer;
     }
 
     @Override
@@ -83,7 +89,12 @@ public class SetOpenStatus extends StructureTargetCommand
             // The open status has changed, so we need to update the database and inform the user.
             return structure
                 .syncData()
-                .thenAccept(result -> handleDatabaseActionResult(result, structure))
+                .thenAccept(result ->
+                {
+                    if (result == DatabaseManager.ActionResult.SUCCESS)
+                        drawbridgeChainRenderer.syncChains(structure.getSnapshot());
+                    handleDatabaseActionResult(result, structure);
+                })
                 .thenComposeAsync(ignored -> sendUpdatedInfo(structure), executor.getVirtualExecutor());
         }
 
