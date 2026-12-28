@@ -35,6 +35,7 @@ public final class StructureTypeDrawbridge extends StructureType
                 MovementDirection.WEST),
             List.of(
                 Property.ANIMATION_SPEED_MULTIPLIER,
+                Property.DRAWBRIDGE_CHAINS,
                 Property.OPEN_STATUS,
                 Property.QUARTER_CIRCLES,
                 Property.REDSTONE_MODE,

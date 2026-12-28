@@ -26,6 +26,8 @@ import nl.pim16aap2.animatedarchitecture.core.structures.StructureType;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.Property;
 import nl.pim16aap2.animatedarchitecture.core.structures.properties.PropertyContainer;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.bigdoor.StructureTypeBigDoor;
+import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.DrawbridgeChain;
+import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.DrawbridgeChains;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.drawbridge.StructureTypeDrawbridge;
 import nl.pim16aap2.animatedarchitecture.core.structures.types.portcullis.StructureTypePortcullis;
 import nl.pim16aap2.animatedarchitecture.core.util.LocationUtil;
@@ -693,6 +695,26 @@ public class SQLiteJDBCDriverConnectionTest
             structure3.setPropertyValue(Property.BLOCKS_TO_MOVE, blocksToMove);
 
             Assertions.assertTrue(storage.syncStructureData(structure3.getSnapshot()));
+        }
+
+        // Test persisting and reloading drawbridge chain anchor pairs.
+        {
+            final DrawbridgeChains chains = new DrawbridgeChains(List.of(
+                new DrawbridgeChain(new Vector3Di(144, 131, 168), new Vector3Di(144, 140, 150)),
+                new DrawbridgeChain(new Vector3Di(144, 131, 182), new Vector3Di(144, 140, 185))
+            ));
+            structure2.setPropertyValue(Property.DRAWBRIDGE_CHAINS, chains);
+            Assertions.assertTrue(storage.syncStructureData(structure2.getSnapshot()));
+
+            final Optional<Structure> retrievedDrawbridge = storage.getStructure(2L);
+            Assertions.assertTrue(retrievedDrawbridge.isPresent());
+            Assertions.assertEquals(
+                chains,
+                retrievedDrawbridge.get().getRequiredPropertyValue(Property.DRAWBRIDGE_CHAINS)
+            );
+
+            structure2.setPropertyValue(Property.DRAWBRIDGE_CHAINS, DrawbridgeChains.EMPTY);
+            Assertions.assertTrue(storage.syncStructureData(structure2.getSnapshot()));
         }
     }
 

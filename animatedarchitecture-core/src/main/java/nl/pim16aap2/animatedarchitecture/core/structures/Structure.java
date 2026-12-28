@@ -1042,6 +1042,24 @@ public final class Structure implements IStructureConst, IPropertyHolder
     }
 
     /**
+     * Updates any type-specific properties after a write-access toggle completes.
+     * <p>
+     * This method must only be called while holding this structure's write lock.
+     *
+     * @param previousSnapshot
+     *     The snapshot captured before the toggle started.
+     * @throws IllegalStateException
+     *     If the calling thread does not hold this structure's write lock.
+     */
+    public void updatePropertiesAfterToggle(StructureSnapshot previousSnapshot)
+    {
+        if (!hasWriteLock())
+            throw new IllegalStateException(
+                "Trying to update structure properties after toggle without a write lock!");
+        component.updatePropertiesAfterToggle(this, previousSnapshot);
+    }
+
+    /**
      * Returns a snapshot (defensive copy) of the current owners map.
      *
      * @return An immutable copy of the owners map.
